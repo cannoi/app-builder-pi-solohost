@@ -1,0 +1,89 @@
+{
+  "id": "acc-mx1ljy23",
+  "goal": "Reset and verify database schema initialization on startup to prevent 500 errors.",
+  "language": "Vietnamese",
+  "locale": "vi",
+  "strictInteraction": false,
+  "criteria": [
+    {
+      "id": "boot_ui",
+      "type": "boot",
+      "required": true,
+      "labelEn": "App starts, serves HTTP 200, and renders visible UI content",
+      "labelVi": "Ứng dụng khởi động, phản hồi HTTP 200 và hiển thị giao diện rõ ràng",
+      "label": "Ứng dụng khởi động, phản hồi HTTP 200 và hiển thị giao diện rõ ràng"
+    },
+    {
+      "id": "no_runtime_errors",
+      "type": "no_errors",
+      "required": true,
+      "labelEn": "Zero uncaught JavaScript errors, console errors, or failed app requests",
+      "labelVi": "Không có lỗi JavaScript, lỗi console hoặc lỗi tải tài nguyên/API",
+      "label": "Không có lỗi JavaScript, lỗi console hoặc lỗi tải tài nguyên/API"
+    },
+    {
+      "id": "interactive_smoke",
+      "type": "interaction",
+      "required": false,
+      "labelEn": "Primary buttons/controls respond to clicks without runtime errors",
+      "labelVi": "Các nút/điều khiển chính phản hồi khi bấm và không phát sinh lỗi chạy",
+      "label": "Các nút/điều khiển chính phản hồi khi bấm và không phát sinh lỗi chạy"
+    },
+    {
+      "id": "scroll_layout",
+      "type": "scroll",
+      "required": false,
+      "labelEn": "Page scrolls cleanly without horizontal layout overflow or stuck overlays",
+      "labelVi": "Trang cuộn mượt, không tràn ngang bất thường và không bị kẹt lớp phủ",
+      "label": "Trang cuộn mượt, không tràn ngang bất thường và không bị kẹt lớp phủ"
+    }
+  ],
+  "verificationActions": [
+    {
+      "kind": "click",
+      "targets": [
+        "play now",
+        "start game",
+        "new game",
+        "play",
+        "start",
+        "begin",
+        "restart",
+        "try again",
+        "continue",
+        "chơi ngay",
+        "bắt đầu",
+        "chơi",
+        "khởi động",
+        "chơi lại",
+        "thử lại",
+        "tiếp tục",
+        "save",
+        "submit",
+        "add",
+        "create",
+        "send",
+        "search",
+        "apply",
+        "login",
+        "sign in",
+        "lưu",
+        "gửi",
+        "thêm",
+        "tạo",
+        "tìm",
+        "áp dụng",
+        "đăng nhập"
+      ],
+      "fallbackPrimaryButton": true,
+      "expectChange": false,
+      "waitMs": 400
+    },
+    {
+      "kind": "scroll",
+      "deltaY": 420,
+      "waitMs": 250
+    }
+  ],
+  "createdAt": "2026-11-29T08:48:15.915Z"
+}

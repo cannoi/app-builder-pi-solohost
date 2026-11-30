@@ -1,0 +1,7 @@
+{
+  "fingerprint": "USER:reset and verify database schema initialization on startup to prevent # errors.",
+  "attempts": 1,
+  "lastAt": "2026-11-29T08:48:16.069Z",
+  "acceptanceAttempted": true,
+  "exhausted": false
+}

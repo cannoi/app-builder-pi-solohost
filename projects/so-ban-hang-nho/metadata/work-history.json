@@ -1,0 +1,66 @@
+[
+  {
+    "id": "9a7e29c4-9534-4e7e-a7ff-8a8a29d4320a",
+    "type": "continue_build",
+    "status": "done",
+    "summary": "Fix the blocking issue shown above, then Run again.",
+    "error": null,
+    "createdAt": "2026-11-29T08:07:20.436Z"
+  },
+  {
+    "id": "089828a8-c342-4d5c-b7f1-f1ab2bdbe9e6",
+    "type": "run",
+    "status": "failed",
+    "summary": "⚠️ Problem detected",
+    "error": "⚠️ Problem detected\n🔎 Diagnosis complete\nCause: No deterministic root cause is proven yet.\nConfidence: low\nEvidence: Need verification at the failing stage.\nNext: Collect a runtime/build/preview failure signal before changing code.",
+    "createdAt": "2026-11-29T08:07:32.201Z"
+  },
+  {
+    "id": "9d739e88-f579-46c9-8922-62485b4fb0cc",
+    "type": "improve",
+    "status": "failed",
+    "summary": "gemini/gemini-3.5-flash-lite: The provider is temporarily unavailable. | gemini/gemini-2.5-flash: That model or endpoint is not available for this key. | gemini/gemini-2.5-pro: That model or endpoint is not available for this key.",
+    "error": "gemini/gemini-3.5-flash-lite: The provider is temporarily unavailable. | gemini/gemini-2.5-flash: That model or endpoint is not available for this key. | gemini/gemini-2.5-pro: That model or endpoint is not available for this key.",
+    "createdAt": "2026-11-29T08:08:05.017Z"
+  },
+  {
+    "id": "39f7dd56-bed7-477a-ad3e-c27f863dafd1",
+    "type": "run",
+    "status": "failed",
+    "summary": "⚠️ Problem detected",
+    "error": "⚠️ Problem detected\n🔎 Diagnosis complete\nCause: No deterministic root cause is proven yet.\nConfidence: low\nEvidence: Need verification at the failing stage.\nNext: Collect a runtime/build/preview failure signal before changing code.",
+    "createdAt": "2026-11-29T08:08:12.518Z"
+  },
+  {
+    "id": "5b89df44-3a14-4648-8831-fc2a4e917c3e",
+    "type": "improve",
+    "status": "done",
+    "summary": "⚠ Needs your action",
+    "error": null,
+    "createdAt": "2026-11-29T08:09:32.739Z"
+  },
+  {
+    "id": "f793acba-6dba-4efb-bd6d-d3dbe5cd0fc3",
+    "type": "run",
+    "status": "failed",
+    "summary": "⚠️ Problem detected",
+    "error": "⚠️ Problem detected\n🔎 Diagnosis complete\nCause: No deterministic root cause is proven yet.\nConfidence: low\nEvidence: Need verification at the failing stage.\nNext: Collect a runtime/build/preview failure signal before changing code.",
+    "createdAt": "2026-11-29T08:09:41.337Z"
+  },
+  {
+    "id": "d03ee812-9d62-4cf4-9058-19ee5da2e41d",
+    "type": "builder_chat",
+    "status": "done",
+    "summary": "↩ Rolled back",
+    "error": null,
+    "createdAt": "2026-11-29T08:48:00.277Z"
+  },
+  {
+    "id": "1445aff6-0027-483b-b998-8df6d8f86f44",
+    "type": "builder_chat",
+    "status": "done",
+    "summary": "⚠ Cần bạn thao tác",
+    "error": null,
+    "createdAt": "2026-11-29T08:49:16.342Z"
+  }
+]

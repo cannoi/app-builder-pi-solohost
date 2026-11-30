@@ -1,0 +1,82 @@
+{
+  "id": "orch-mx1ljxz5",
+  "kind": "bug_fix",
+  "jobId": "1445aff6-0027-483b-b998-8df6d8f86f44",
+  "projectId": "b8078438-5079-4967-8cc4-07553f37dbb6",
+  "title": "Step-by-step Bug-Fix Plan (Agent Orchestrator)",
+  "goal": "Reset and verify database schema initialization on startup to prevent 500 errors.",
+  "language": "English",
+  "locale": "en",
+  "status": "failed",
+  "steps": [
+    {
+      "id": "step-1",
+      "order": 1,
+      "key": "reproduce_inspect",
+      "title": "Inspect source, logs & reproduce failure",
+      "detail": "Đã đọc ngữ cảnh dự án & log",
+      "status": "done",
+      "updatedAt": "2026-11-29T08:48:16.422Z"
+    },
+    {
+      "id": "step-2",
+      "order": 2,
+      "key": "acceptance_criteria",
+      "title": "Define acceptance criteria for this fix",
+      "detail": "4 criteria",
+      "status": "done",
+      "updatedAt": "2026-11-29T08:48:15.916Z"
+    },
+    {
+      "id": "step-3",
+      "order": 3,
+      "key": "deterministic_check",
+      "title": "Run fast deterministic fixes first (save AI calls)",
+      "detail": "Chuyển sang AI chẩn đoán & vá mã",
+      "status": "done",
+      "updatedAt": "2026-11-29T08:48:16.068Z"
+    },
+    {
+      "id": "step-4",
+      "order": 4,
+      "key": "apply_patch",
+      "title": "Fix API route handlers & align UI/backend payload fields",
+      "detail": "No verified patch returned",
+      "status": "failed",
+      "updatedAt": "2026-11-29T08:49:15.039Z"
+    },
+    {
+      "id": "step-5",
+      "order": 5,
+      "key": "verify_checks",
+      "title": "Run static checks, automated tests & security scan",
+      "detail": "static=passed, tests=passed, security=0 critical",
+      "status": "done",
+      "updatedAt": "2026-11-29T08:48:34.253Z"
+    },
+    {
+      "id": "step-6",
+      "order": 6,
+      "key": "live_browser_qa",
+      "title": "Run live app, capture screenshot, click & scroll QA",
+      "detail": "2/4 criteria",
+      "status": "failed",
+      "updatedAt": "2026-11-29T08:48:36.871Z"
+    },
+    {
+      "id": "step-7",
+      "order": 7,
+      "key": "finalize_or_rollback",
+      "title": "Finalize verified fix or rollback & suggest best options",
+      "detail": "⚠ Cần bạn thao tác\nAI chưa tạo được bản sửa mã đạt kiểm tra sau nhiều lượt thử.\nTiếp theo: Khởi động lại toàn bộ dịch vụ\n\n💡 Phương án tối ưu đề xuất:\nHệ thống đã tự động thử sửa lỗi khởi tạo cơ sở dữ liệu nhiều lần nhưn",
+      "status": "failed",
+      "updatedAt": "2026-11-29T08:49:16.328Z"
+    }
+  ],
+  "createdAt": "2026-11-29T08:48:15.809Z",
+  "updatedAt": "2026-11-29T08:49:16.328Z",
+  "totalCount": 7,
+  "doneCount": 4,
+  "failedCount": 3,
+  "runningStep": null
+}

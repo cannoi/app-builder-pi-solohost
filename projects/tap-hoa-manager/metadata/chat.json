@@ -1,0 +1,16 @@
+[
+  {
+    "id": "5167e69b-b574-48d8-86f0-b2b5bdf2ea63",
+    "role": "assistant",
+    "message": "Next: Open the test link. If the app feels right, tap Publish. If not, tell me what to change.",
+    "meta": {},
+    "createdAt": "2026-11-27T08:36:57.615Z"
+  },
+  {
+    "id": "2795830a-351b-4851-86fc-49804c7c1f2f",
+    "role": "system",
+    "message": "Project: TapHoaManager",
+    "meta": {},
+    "createdAt": "2026-11-27T08:48:10.489Z"
+  }
+]

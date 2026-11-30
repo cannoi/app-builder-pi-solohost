@@ -1,0 +1,47 @@
+{
+  "sessionId": "4bdbaf46-085d-4e43-a9c5-2757ec06d851",
+  "taskType": "IMPROVE",
+  "originalRequest": "Reset and verify database schema initialization on startup to prevent 500 errors.",
+  "provider": null,
+  "model": null,
+  "currentStage": "analyze",
+  "status": "active",
+  "completedTasks": [],
+  "pendingTasks": [
+    "inspect",
+    "patch",
+    "verify"
+  ],
+  "technicalDecisions": [],
+  "modifiedFiles": [],
+  "protectedFiles": [
+    "Dockerfile",
+    "docker-compose.yml",
+    "config_options.yml"
+  ],
+  "detectedErrors": [],
+  "verificationResults": [],
+  "repairHistory": [],
+  "recentEvents": [
+    {
+      "at": "2026-11-29T08:48:15.833Z",
+      "type": "task_start",
+      "stage": "analyze",
+      "task": null,
+      "provider": null,
+      "summary": "Reset and verify database schema initialization on startup to prevent 500 errors."
+    }
+  ],
+  "events": [
+    {
+      "at": "2026-11-29T08:48:15.833Z",
+      "type": "task_start",
+      "stage": "analyze",
+      "task": null,
+      "provider": null,
+      "model": null,
+      "summary": "Reset and verify database schema initialization on startup to prevent 500 errors."
+    }
+  ],
+  "fullStatus": "active"
+}
