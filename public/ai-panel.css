@@ -393,14 +393,58 @@
 }
 .panel.ai-panel {
   width: min(96vw, 470px);
+  height: min(84vh, 680px);
   max-height: min(84vh, 680px);
   z-index: 415 !important;
+  overflow: hidden;
+}
+
+.panel.ai-panel > .panel-header,
+.panel.ai-panel > .panel-controls,
+.panel.ai-panel > .panel-tabs {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 2;
+}
+
+.panel.ai-panel > .tab-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.panel.ai-panel > .tab-pane.active {
+  display: flex;
+}
+
+.panel.ai-panel > .tab-pane > .panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.panel.ai-panel .plan-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.panel.ai-panel .plan-actions,
+.panel.ai-panel .plan-edit-row,
+.panel.ai-panel .plan-header,
+.panel.ai-panel .plan-risk-card,
+.panel.ai-panel .plan-decision-card {
+  flex: 0 0 auto;
 }
 @media (max-width: 640px) {
   .ai-fab { bottom: 108px !important; }
   .panel.ai-panel {
     width: 100%;
     max-width: 100%;
+    height: 82vh;
     max-height: 82vh;
     border-radius: 18px 18px 0 0;
   }
@@ -582,6 +626,15 @@
   gap: 6px;
   margin-bottom: 8px;
 }
+.plan-action-notice {
+  flex-basis: 100%;
+  padding: 8px 10px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 8px;
+  background: rgba(14, 116, 144, 0.14);
+  color: #bae6fd;
+  font-size: 12px;
+}
 .plan-actions button {
   min-height: 36px;
   padding: 0 10px;
@@ -650,6 +703,11 @@
 .plan-event-row {
   padding: 4px 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+.plan-event-guidance {
+  margin: 4px 0 2px 12px;
+  color: #a7f3d0;
+  white-space: pre-wrap;
 }
 
 /* Files / Intake Tab */

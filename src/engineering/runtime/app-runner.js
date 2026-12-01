@@ -49,10 +49,32 @@ async function copyTree(src, dest) {
 /** Make an isolated runnable copy. node_modules is linked read-through (not copied). */
 export async function prepareRunCopy(sourceDir) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'paf-run-'));
-  await copyTree(sourceDir, dir);
-  const nm = path.join(sourceDir, 'node_modules');
-  if (await fs.stat(nm).then((s) => s.isDirectory()).catch(() => false)) {
-    await fs.symlink(nm, path.join(dir, 'node_modules'), 'dir').catch(() => {});
+  try {
+    await copyTree(sourceDir, dir);
+    const nm = path.resolve(sourceDir, 'node_modules');
+    let hasNodeModules = false;
+    try {
+      hasNodeModules = (await fs.stat(nm)).isDirectory();
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+    }
+    if (hasNodeModules) {
+      const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+      try {
+        await fs.symlink(nm, path.join(dir, 'node_modules'), linkType);
+      } catch (error) {
+        if (error?.code === 'EPERM' || error?.code === 'EACCES') {
+          throw Object.assign(new Error(`Unable to expose installed dependencies in the isolated run copy: ${error.message}`), {
+            code: 'RUN_COPY_DEPENDENCY_LINK_FAILED',
+            cause: error,
+          });
+        }
+        throw error;
+      }
+    }
+  } catch (error) {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+    throw error;
   }
   return { dir, async cleanup() { await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); } };
 }

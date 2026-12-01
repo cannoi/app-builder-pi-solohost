@@ -166,8 +166,37 @@ function npmCacheDir(homeDir, network = false) {
   return base;
 }
 
+function resolveNpmCliPath() {
+  const pathDirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  const candidates = [
+    process.env.npm_execpath,
+    path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    ...pathDirs.map((dir) => path.join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js')),
+  ];
+  for (const dir of pathDirs) {
+    const shim = path.join(dir, process.platform === 'win32' ? 'npm.cmd' : 'npm');
+    try {
+      const target = fs.realpathSync(shim);
+      if (path.extname(target).toLowerCase() === '.js') candidates.push(target);
+    } catch { /* npm may not be installed in this PATH directory */ }
+  }
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      if (fs.statSync(candidate).isFile()) return path.resolve(candidate);
+    } catch { /* try the next standard npm installation location */ }
+  }
+  throw new Error('npm CLI not found; ensure npm is installed alongside Node.js.');
+}
+
+function commandArgsFor(argv, permissionArgs) {
+  return argv[0] === 'npm'
+    ? [resolveNpmCliPath(), ...argv.slice(1)]
+    : [...permissionArgs, ...argv.slice(1)];
+}
+
 function binaryFor(argv0) {
-  return argv0 === 'node' ? process.execPath : argv0;
+  return argv0 === 'node' || argv0 === 'npm' ? process.execPath : argv0;
 }
 
 function finish({ name, argv, exitCode, signal, timedOut, cancelled, spawnError, durationMs, out, err }) {
@@ -242,12 +271,11 @@ async function runResolved(resolved, { projectRoot, cwd, timeoutMs = 60_000, sig
   let streamsClosed = Promise.resolve();
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const permArgs = buildNodePermissionArgs({ command: resolved.name, projectRoot: projectRoot || cwd, cwd, homeDir, writable: resolved.name === 'node.start', allowChildProcess });
-  const effectiveArgs = [...permArgs, ...resolved.argv.slice(1)];
   try {
     const env = buildChildEnv({ nodeEnv: resolved.nodeEnv, homeDir, cacheDir: npmCacheDir(homeDir, resolved.network), port, extraEnv: { TMPDIR: homeDir, ...extraEnv } });
     await new Promise((resolve) => {
       try {
-        child = spawn(binaryFor(resolved.argv[0]), effectiveArgs, { cwd, env, shell: false, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+        child = spawn(binaryFor(resolved.argv[0]), commandArgsFor(resolved.argv, permArgs), { cwd, env, shell: false, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
       } catch (e) { spawnError = String(e.message || e); return resolve(); }
       child.stdout.on('data', (b) => out.push(b));
       child.stderr.on('data', (b) => err.push(b));
@@ -334,7 +362,7 @@ export async function startControlled(name, args = [], { projectRoot, cwd, port,
   const homeDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'paf-app-home-'));
   const env = buildChildEnv({ nodeEnv: 'production', homeDir, cacheDir: npmCacheDir(homeDir, false), port, extraEnv: { HOST: '0.0.0.0', TMPDIR: homeDir, ...extraEnv } });
   const permArgs = buildNodePermissionArgs({ command: name, projectRoot, cwd: cwd || projectRoot, homeDir, writable: true, allowChildProcess });
-  const effectiveArgs = [...permArgs, ...resolved.argv.slice(1)];
+  const effectiveArgs = commandArgsFor(resolved.argv, permArgs);
   const out = createTail();
   const err = createTail();
   let child;

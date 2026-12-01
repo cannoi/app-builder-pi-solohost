@@ -14,6 +14,13 @@ import { redactDeep, redactText } from './redact.js';
 import { DEFAULT_BUDGET } from './budget.js';
 
 const VALID_RISKS = new Set(['low', 'medium', 'high']);
+const MISSION_PROTECTED_PATHS = Object.freeze([
+  '.env*',
+  '.git/**',
+  'node_modules/**',
+]);
+const EDITABLE_PRODUCT_PATH = /(^|\/)(?:dockerfile|docker-compose(?:\.ya?ml)?|compose(?:\.ya?ml)?|config_options\.yml)$/i;
+const EDITABLE_SOLOHOST_DIRECTORY = /(^|\/)solohost(?:-kit)?(?:\/|$)/i;
 
 export function validatePlanSchema(raw, maxTasks = DEFAULT_BUDGET.maxTasks) {
   const obj = typeof raw === 'string' ? extractJson(raw) : raw;
@@ -42,9 +49,11 @@ export function validatePlanSchema(raw, maxTasks = DEFAULT_BUDGET.maxTasks) {
     const allowedPaths = Array.isArray(scope.allowedPaths) && scope.allowedPaths.length
       ? scope.allowedPaths.map(String)
       : ['**/*'];
-    const forbiddenPaths = Array.isArray(scope.forbiddenPaths)
-      ? scope.forbiddenPaths.map(String)
-      : ['.env*', 'solohost/**'];
+    const declaredForbidden = Array.isArray(scope.forbiddenPaths) ? scope.forbiddenPaths.map(String) : [];
+    const forbiddenPaths = [...new Set([
+      ...MISSION_PROTECTED_PATHS,
+      ...declaredForbidden.filter((file) => !EDITABLE_PRODUCT_PATH.test(file) && !EDITABLE_SOLOHOST_DIRECTORY.test(file)),
+    ])];
     const dependsOn = Array.isArray(t.dependsOn) ? t.dependsOn.map(String) : [];
     const acceptance = Array.isArray(t.acceptance) && t.acceptance.length
       ? t.acceptance.map(String)
@@ -123,19 +132,19 @@ function ensureFinalVerificationTask(tasks, language, maxTasks) {
     {
       id: verifyId,
       title,
-      goal: 'Run full static syntax checks, automated unit/API tests, start preview/runtime health check, and run browser QA on the main user flow.',
+      goal: 'Run full static syntax checks, automated unit/API tests, SoloHost package lint, start preview/runtime health check, and run browser QA on the main user flow. Confirm the app reads PORT and binds to 0.0.0.0.',
       displayGoal: title,
       kind: 'verify',
       scope: { allowedPaths: ['tests/**', '**/*'], forbiddenPaths: ['.env*'] },
       dependsOn: prevIds.slice(-1),
-      acceptance: ['Static checks pass', 'Automated tests pass', 'Runtime /health or UI renders with no fatal errors'],
+      acceptance: ['Static checks pass', 'Automated tests pass', 'SoloHost package lint passes', 'App reads PORT and binds to 0.0.0.0', 'Runtime /health or UI renders with no fatal errors'],
       risk: 'low',
       estimate: { minutes: 3, complexity: 'low' },
       spec: {
-        goal: 'Run full static syntax checks, automated unit/API tests, start preview/runtime health check, and run browser QA on the main user flow.',
+        goal: 'Run full static syntax checks, automated unit/API tests, SoloHost package lint, start preview/runtime health check, and run browser QA on the main user flow. Confirm the app reads PORT and binds to 0.0.0.0.',
         displayGoal: title,
         scope: { allowedPaths: ['tests/**', '**/*'], forbiddenPaths: ['.env*'] },
-        acceptance: ['Static checks pass', 'Automated tests pass', 'Runtime /health or UI renders with no fatal errors'],
+        acceptance: ['Static checks pass', 'Automated tests pass', 'SoloHost package lint passes', 'App reads PORT and binds to 0.0.0.0', 'Runtime /health or UI renders with no fatal errors'],
         kind: 'verify',
       },
     },
@@ -182,6 +191,8 @@ export class PanelPlanner {
         '- Every task "title" and "displayGoal" MUST be in the user effective language (' + language + ').',
         '- Every task "goal" (sent inside Builder spec) MUST be concise, unambiguous English instructions.',
         '- Keep each task focused on ONE clear objective and scoped allowedPaths.',
+        `- Keep only these secret/generated paths forbidden: ${MISSION_PROTECTED_PATHS.join(', ')}. Product files including Dockerfile, Compose files, config_options.yml, solohost/**, and solohost-kit/** are editable when the task needs them.`,
+        '- Preserve SoloHost compatibility: the app must use the injected PORT, bind to 0.0.0.0, and keep the install package valid; final verification must run SoloHost package lint.',
         '- Include automated test/verification criteria in "acceptance".',
         '- Always include a final verification task (kind: "verify").',
         `- Maximum ${Math.max(2, maxTasks - 1)} tasks.`,
@@ -261,6 +272,7 @@ export class PanelPlanner {
       const prompt = [
         'Replan ONLY the remaining work for an active Mission after a failure. DO NOT modify or repeat already-passed tasks.',
         languageInstructionFor(language),
+        `Keep only these secret/generated paths forbidden: ${MISSION_PROTECTED_PATHS.join(', ')}. Product deployment files are editable when needed; preserve SoloHost compatibility and validate the package.`,
         `Already passed task IDs (keep untouched): ${[...keptIds].join(', ') || '(none)'}`,
         `Failed task: ${fenceUntrusted('failed_task', JSON.stringify({ id: failedTask?.id, title: failedTask?.title, goal: failedTask?.spec?.goal, result: failedTask?.result }), 3000)}`,
         `Evaluator assessment: ${fenceUntrusted('eval', JSON.stringify(evaluation || {}), 2000)}`,
@@ -321,6 +333,8 @@ export class PanelPlanner {
           },
         },
       ];
+      const fallbackCheck = validatePlanSchema({ tasks: nextRemaining }, slotsLeft);
+      if (fallbackCheck.ok) nextRemaining = fallbackCheck.tasks;
       nextRemaining = ensureFinalVerificationTask(nextRemaining, language, slotsLeft);
     }
 
@@ -364,7 +378,7 @@ function fallbackPlan({ brief = {}, proposal = null, language = 'English', templ
       displayGoal: features[0].slice(0, 120),
       goal: `Implement primary functionality and UI controls for: ${features.join('; ')}`,
       kind: 'code',
-      scope: { allowedPaths: ['**/*'], forbiddenPaths: ['.env*', 'solohost/**'] },
+      scope: { allowedPaths: ['**/*'], forbiddenPaths: ['.env*'] },
       dependsOn: ['t1'],
       acceptance: ['Primary flow executes cleanly', 'Unit/API tests pass'],
       risk: 'low',

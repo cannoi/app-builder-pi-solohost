@@ -77,6 +77,23 @@ function withTimeout(promise, ms, message) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+export function shouldOptimizeSoloHostFiles(feedback, { missionTask = false } = {}) {
+  if (missionTask) return false;
+  const text = String(feedback || '');
+  const isSoloHostFileRequest = /\b(solohost|config_options\.yml|docker-compose\.yml|install kit|bộ cài|file cài|gói cài)\b/i.test(text);
+  return isSoloHostFileRequest && (
+    /\b(tối ưu|toi uu|optimize|minimal|rút gọn|rut gon|đơn giản|don gian|chỉ.*password|only.*password|2 field|hai trường)\b/i.test(text)
+    || (/\b(solo\s*host|config_options|docker-compose)\b/i.test(text)
+      && /\b(sửa|sua|fix|update|optimize|tối ưu)\b/i.test(text))
+  );
+}
+
+export function shouldIncludeSoloHostFilesInUi(files, feedback, { missionTask = false } = {}) {
+  const touchedSolo = (Array.isArray(files) ? files : [])
+    .some((file) => /config_options|docker-compose|solohost/i.test(String(file?.path || '')));
+  return touchedSolo || shouldOptimizeSoloHostFiles(feedback, { missionTask });
+}
+
 export function registerPipeline(app) {
   const { jobs, ai, projects, snapshots, runner, sandbox, github, releases, cfg, log } = app;
   const orchestrator = new AgentOrchestrator({ ai, projects });
@@ -190,7 +207,7 @@ export function registerPipeline(app) {
         originalRequest: request,
         projectId: project.id,
         projectSlug: project.slug,
-        protectedFiles: ['Dockerfile', 'docker-compose.yml', 'config_options.yml'],
+        protectedFiles: ['.env*', '.git/', 'node_modules/'],
         executionPlan: ['diagnose', 'apply', 'verify'],
       });
       if (priorCtx?.technicalDecisions?.length) upgradeCtx.technicalDecisions = priorCtx.technicalDecisions.slice(-10);
@@ -321,6 +338,64 @@ export function registerPipeline(app) {
       emit('verify', 'done', `Upgrade verified. ${applied.files.length} file(s) changed. Rollback is available if you want the previous version.`);
       return { projectId: project.id, plan, execution: applied, session: await projects.readMetadata(project, 'upgrade-session.json', {}), needsApproval: false, brief: plan.recommendation || 'Upgrade completed.', next: 'Open preview or Publish. Use Rollback if this is not what you wanted.' };
     } catch (err) {
+      if (/UPGRADE_TARGETED_VERIFY_FAILED/.test(String(err?.message || ''))) {
+        const currentPlan = await projects.readMetadata(project, 'upgrade-plan.json', {});
+        const replanCount = Number(currentPlan?.replanCount || 0);
+        if (replanCount < 2) {
+          emit('diagnose', 'running', `Targeted verification failed. Replanning from fresh evidence (${replanCount + 1}/2)…`);
+          try {
+            const replan = await diagnoseUpgradeRequest({
+              project,
+              projects,
+              ai,
+              request: `${request}\n\nPREVIOUS PATCH FAILED TARGETED VERIFICATION:\n${String(err.message).slice(0, 1600)}\nProduce a smaller corrected patch. Do not repeat the same files without evidence of a different root cause.`,
+              ruleText: '',
+              emit,
+            });
+            const replanned = {
+              ...replan,
+              request,
+              replanCount: replanCount + 1,
+              createdAt: new Date().toISOString(),
+              previousFailure: String(err.message).slice(0, 1600),
+            };
+            await projects.saveMetadata(project, 'upgrade-plan.json', replanned);
+            if (!planHasFileChanges(replanned)) {
+              const resolved = await resolveEmptyUpgradePlan({ project: projects.get(project.id), projects, ai, plan: replanned, request, emit, replanCount: replanCount + 1 });
+              if (resolved.noChange) {
+                projects.setStatus(projects.get(project.id), 'UPGRADE_READY');
+                return { projectId: project.id, plan: resolved.plan, execution: { files: [], noChange: true }, session: resolved.session, needsApproval: false, brief: resolved.brief, terminalState: 'COMPLETED_NO_CHANGE' };
+              }
+              if (resolved.replanned && planHasFileChanges(resolved.plan)) {
+                replanned = resolved.plan;
+              }
+            }
+            emit('patch', 'running', 'Applying a smaller replan with rollback protection…');
+            const applied = await applyUpgrade({ project: projects.get(project.id), projects, snapshots, plan: replanned, request, approved: true, ruleExecution: true });
+            const sessionNow = await projects.readMetadata(project, 'upgrade-session.json', {});
+            await projects.saveMetadata(project, 'upgrade-session.json', { ...sessionNow, status: 'completed', resumable: false, phase: 'complete', currentStep: 'verify', completedSteps: [...new Set([...(sessionNow.completedSteps || []), 'diagnose', 'apply', 'verify'])], changedFiles: [...new Set([...(sessionNow.changedFiles || []), ...(applied.files || [])])], finalHash: applied.sourceHash || null, finishedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+            projects.setStatus(projects.get(project.id), 'UPGRADE_READY');
+            emit('verify', 'done', `Upgrade repaired and verified after replan. ${(applied.files || []).length} file(s) changed.`);
+            return { projectId: project.id, plan: replanned, execution: applied, session: await projects.readMetadata(project, 'upgrade-session.json', {}), needsApproval: false, brief: replanned.recommendation || 'Upgrade repaired and verified after replan.' };
+          } catch (replanErr) {
+            if (isUpgradePauseError(replanErr) || /UPGRADE_TARGETED_VERIFY_FAILED|UPGRADE_PATCH_ROLLBACK/.test(String(replanErr?.message || ''))) {
+              await projects.saveMetadata(project, 'upgrade-plan-last-failed.json', await projects.readMetadata(project, 'upgrade-plan.json', null));
+              const pausedSession = await projects.readMetadata(project, 'upgrade-session.json', {});
+              await projects.saveMetadata(project, 'upgrade-session.json', { ...pausedSession, status: 'paused', resumable: true, phase: 'plan', currentStep: 'diagnose', lastError: { code: 'UPGRADE_REPLAN_FAILED', message: String(replanErr.message || replanErr).slice(0, 1200), at: new Date().toISOString() }, updatedAt: new Date().toISOString() });
+              projects.setStatus(projects.get(project.id), 'UPGRADE_READY');
+              emit('pause', 'done', 'Upgrade paused after bounded replan. All failed patch changes were rolled back; resume can continue safely.');
+              return { projectId: project.id, paused: true, resumable: true, session: await projects.readMetadata(project, 'upgrade-session.json', {}), brief: 'Upgrade paused safely after bounded replan. The app was restored to the last verified state.' };
+            }
+            throw replanErr;
+          }
+        }
+        await projects.saveMetadata(project, 'upgrade-plan-last-failed.json', await projects.readMetadata(project, 'upgrade-plan.json', null));
+        const pausedSession = await projects.readMetadata(project, 'upgrade-session.json', {});
+        await projects.saveMetadata(project, 'upgrade-session.json', { ...pausedSession, status: 'paused', resumable: true, phase: 'plan', currentStep: 'diagnose', lastError: { code: 'UPGRADE_VERIFY_REPLANS_EXHAUSTED', message: String(err.message).slice(0, 1200), at: new Date().toISOString() }, updatedAt: new Date().toISOString() });
+        projects.setStatus(projects.get(project.id), 'UPGRADE_READY');
+        emit('pause', 'done', 'Targeted verification failed twice. Builder restored the app and paused safely; no more automatic retries remain.');
+        return { projectId: project.id, paused: true, resumable: true, session: await projects.readMetadata(project, 'upgrade-session.json', {}), brief: 'Upgrade paused safely after two replans. The app was restored to the last verified state.' };
+      }
       // AI_NO_CHANGE is never a provider pause — resolve empty plan instead of looping
       if (err?.code === 'AI_NO_CHANGE' || /contains no file changes/i.test(String(err?.message || ''))) {
         const currentPlan = await projects.readMetadata(project, 'upgrade-plan.json', {});
@@ -523,7 +598,7 @@ export function registerPipeline(app) {
         originalRequest: idea,
         projectId: project.id,
         projectSlug: project.slug,
-        protectedFiles: ['Dockerfile', 'docker-compose.yml', 'config_options.yml'],
+        protectedFiles: ['.env*', '.git/', 'node_modules/'],
         executionPlan: ['template-or-generate', 'customize', 'verify'],
       });
       enterTaskContext(createTaskCtx);
@@ -2741,6 +2816,7 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
         Array.isArray(spec.acceptance) && spec.acceptance.length ? `Acceptance:\n- ${spec.acceptance.join('\n- ')}` : '',
       ].filter(Boolean).join('\n');
       outcomeResult = await improveProject(project, scopedPrompt, emit, {
+        missionTask: true,
         langOpts: { message: goalText, fallback: language },
       });
     }
@@ -3273,17 +3349,13 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
     return null;
   }
 
-  function isSoloHostFileRequest(text) {
-    return /\b(solohost|config_options\.yml|docker-compose\.yml|install kit|bộ cài|file cài|gói cài)\b/i.test(String(text || ''));
-  }
-
   async function improveProject(project, feedback, emit, opts = {}) {
     const taskCtx = createTaskContext({
       taskType: 'IMPROVE',
       originalRequest: feedback,
       projectId: project?.id,
       projectSlug: project?.slug,
-      protectedFiles: ['Dockerfile', 'docker-compose.yml', 'config_options.yml'],
+      protectedFiles: ['.env*', '.git/', 'node_modules/'],
     });
     return runWithTaskContext(taskCtx, () => improveProjectInner(project, feedback, emit, taskCtx, opts));
   }
@@ -3304,8 +3376,7 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
     const source = projects.sourceDir(project.slug);
     await snapshots.create(project, 'before-improve-eng').catch(() => {});
     // Fast path: optimize SoloHost install files without full app repair.
-    if (isSoloHostFileRequest(feedback) && /\b(tối ưu|toi uu|optimize|minimal|rút gọn|rut gon|đơn giản|don gian|chỉ.*password|only.*password|2 field|hai trường)\b/i.test(String(feedback || ''))
-      || (isSoloHostFileRequest(feedback) && /\b(solo\s*host|config_options|docker-compose)\b/i.test(String(feedback || '')) && /\b(sửa|sua|fix|update|optimize|tối ưu)\b/i.test(String(feedback || '')))) {
+    if (shouldOptimizeSoloHostFiles(feedback, { missionTask: opts?.missionTask === true })) {
       try {
         if (orchPlan) await orchestrator.start(project, orchPlan, 'apply_patch', 'SoloHost config optimization');
         emit('package', 'running', 'Optimizing SoloHost install files (≤2 form fields)…');
@@ -3903,9 +3974,8 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
       // The UI prints `next` separately for applied changes, so the brief carries no "Next:" line here.
       const baseBriefText = formatOutcomeMessage({ locale: language, outcome: mapped.outcome, reason: brief.reason });
       const briefText = acceptanceEval?.summaryText ? `${baseBriefText}\n\n${acceptanceEval.summaryText}` : baseBriefText;
-      const touchedSolo = (r.json.files || []).some((f) => /config_options|docker-compose|solohost/i.test(String(f.path || '')));
       let solohostFiles = null;
-      if (touchedSolo || isSoloHostFileRequest(feedback)) {
+      if (shouldIncludeSoloHostFilesInUi(r.json.files, feedback, { missionTask: opts?.missionTask === true })) {
         solohostFiles = await loadSoloHostFilesForUi(source).catch(() => null);
         if (solohostFiles) emit('package', 'done', 'SoloHost install files updated — copy from the card below.');
       }

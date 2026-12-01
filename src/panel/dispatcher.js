@@ -14,6 +14,17 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+function hasTechnicalFailure(result) {
+  if (!result || typeof result !== 'object') return false;
+  if (result.status === 'failed' || (Array.isArray(result.errors) && result.errors.length > 0)) return true;
+  return (Array.isArray(result.checks) ? result.checks : [])
+    .some((check) => check && check.pass === false && check.skipped !== true);
+}
+
+function isFailureEvent(event) {
+  return ['failed', 'error'].includes(String(event?.status || '').toLowerCase());
+}
+
 export class PanelDispatcher {
   constructor({
     store,
@@ -118,10 +129,49 @@ export class PanelDispatcher {
   }
 
   async resume(missionId, { expectedProjectKey = null, autoRun = true } = {}) {
-    const m = this.store.getMission(missionId, { expectedProjectKey });
+    let m = this.store.getMission(missionId, { expectedProjectKey });
     if (!m) throw Object.assign(new Error('Mission not found'), { code: 'NOT_FOUND' });
     if (m.status === 'cancelled' || m.status === 'done') {
       throw Object.assign(new Error(`Cannot resume mission in status ${m.status}`), { code: 'INVALID_STATE' });
+    }
+    const failedTask = (m.tasks || []).find((task) => task.status === 'failed');
+    if (failedTask) {
+      const budgetCheck = checkMissionBudget(m);
+      const replansUsed = Number(m.usage?.replans || 0);
+      const maxReplans = Number(m.budget?.maxReplans ?? 3);
+      if (!budgetCheck.ok || replansUsed >= maxReplans) {
+        const reason = !budgetCheck.ok ? budgetCheck.reason : `Replan limit reached (${replansUsed}/${maxReplans}).`;
+        throw Object.assign(new Error(`Mission cannot be auto-recovered: ${reason}`), { code: 'RECOVERY_BUDGET_EXHAUSTED' });
+      }
+
+      const completed = (m.tasks || []).filter((task) => task.status === 'passed' || task.status === 'skipped');
+      const remaining = (m.tasks || []).filter((task) => task.status !== 'passed' && task.status !== 'skipped');
+      const replanned = await this.planner.replan({
+        mission: m,
+        failedTask: { ...failedTask, result: failedTask.result },
+        evaluation: {
+          decision: 'replan',
+          hint: failedTask.result?.summary || 'Recover the failed task using the current Builder fixes.',
+          reason: failedTask.result?.summary || 'Resume failed task with a bounded alternative plan.',
+        },
+        completedTasks: completed,
+        remainingTasks: remaining,
+        language: m.language,
+        modelSelection: m.panelModel,
+      });
+      const nextVersion = m.planVersion + 1;
+      this.store.updateMission(missionId, {
+        planVersion: nextVersion,
+        usage: { replans: replansUsed + 1 },
+      });
+      this.store.savePlanTasks(missionId, nextVersion, replanned.tasks);
+      this.store.bumpAiCall(missionId, 1);
+      this.store.recordEvent(missionId, failedTask.id, 'mission_replanned', `Recovered failed Mission with bounded replan v${nextVersion}.`, {
+        planVersion: nextVersion,
+        diff: replanned.diff,
+        recovery: true,
+      });
+      m = this.store.getMission(missionId, { expectedProjectKey });
     }
     const usage = { ...(m.usage || {}), startedAt: m.usage?.startedAt || new Date().toISOString() };
     this.store.updateMission(missionId, { status: autoRun ? 'running' : 'approved', usage });
@@ -162,8 +212,9 @@ export class PanelDispatcher {
     confirmHighRisk = false,
     userAnswer = null,
     modelSelection = null,
+    autoLoop = false,
   } = {}) {
-    const m = this.store.getMission(missionId, { expectedProjectKey });
+    let m = this.store.getMission(missionId, { expectedProjectKey });
     if (!m) throw Object.assign(new Error('Mission not found'), { code: 'NOT_FOUND' });
     if (['done', 'cancelled', 'failed'].includes(m.status)) {
       return { ok: false, finished: true, mission: m };
@@ -174,17 +225,74 @@ export class PanelDispatcher {
 
     const budgetCheck = checkMissionBudget(m);
     if (!budgetCheck.ok) {
-      this.store.updateMission(missionId, { status: 'blocked' });
-      this.#updateBadges(m.projectId, { running: false, needsDecision: true });
-      this.store.recordEvent(missionId, null, 'budget_blocked', budgetCheck.reason, { code: budgetCheck.code });
-      await this.#notifyBlocked(m, budgetCheck.reason);
-      return { ok: false, blocked: true, reason: budgetCheck.reason, mission: this.store.getMission(missionId) };
+      const mission = await this.#blockForBudget(missionId, null, budgetCheck.reason, budgetCheck.code);
+      return { ok: false, blocked: true, budgetBlocked: true, reason: budgetCheck.reason, mission };
     }
 
-    const task = this.store.nextRunnableTask(missionId);
+    const answeredTask = userAnswer
+      ? (m.tasks || []).find((candidate) => candidate.status === 'blocked')
+      : null;
+    let task = answeredTask || this.store.nextRunnableTask(missionId);
     if (!task) {
       const done = await this.#finalizeIfComplete(missionId);
       return { ok: true, finished: done.finished, mission: done.mission };
+    }
+
+    if (answeredTask) {
+      const decisionLine = `User decision: ${String(userAnswer).trim()}`;
+      const attemptGate = checkTaskAttemptAllowed(m, answeredTask, null);
+      if (!attemptGate.ok) {
+        const hint = [answeredTask.spec?.hint, decisionLine].filter(Boolean).join('\n');
+        const recoveryTask = {
+          ...answeredTask,
+          spec: { ...(answeredTask.spec || {}), hint },
+        };
+        const priorResult = answeredTask.result || {};
+        const recoveryResult = {
+          ...priorResult,
+          status: 'failed',
+          question: null,
+          errors: Array.isArray(priorResult.errors) && priorResult.errors.length
+            ? priorResult.errors
+            : [{ code: 'TASK_ATTEMPTS_EXCEEDED', message: priorResult.summary || attemptGate.reason }],
+        };
+        this.store.recordEvent(missionId, answeredTask.id, 'user_answered', 'User supplied recovery guidance after the task attempt limit; switching to an alternative plan.');
+        const evaluation = await this.evaluator.evaluate({
+          mission: m,
+          task: recoveryTask,
+          result: recoveryResult,
+          modelSelection: modelSelection || m.panelModel,
+        });
+        if (evaluation.source === 'ai_eval') this.store.bumpAiCall(missionId, 1);
+        this.store.updateMission(missionId, { status: 'running' });
+        await this.#applyEvaluation(missionId, recoveryTask, recoveryResult, evaluation, modelSelection || m.panelModel);
+        let recoveryMission = this.store.getMission(missionId, { expectedProjectKey });
+        if (!autoLoop && recoveryMission?.status === 'running') {
+          this.store.updateMission(missionId, { status: 'approved' });
+          this.#updateBadges(recoveryMission.projectId, { running: false, needsDecision: false });
+          recoveryMission = this.store.getMission(missionId, { expectedProjectKey });
+        }
+        return {
+          ok: ['replan', 'split_task'].includes(evaluation.decision) && recoveryMission?.status !== 'blocked',
+          blocked: recoveryMission?.status === 'blocked',
+          budgetBlocked: evaluation.decision === 'budget_blocked' || recoveryMission?.events?.at(-1)?.kind === 'budget_blocked',
+          replanned: ['replan', 'split_task'].includes(evaluation.decision),
+          evaluation,
+          mission: recoveryMission,
+        };
+      }
+
+      const previousHint = String(answeredTask.spec?.hint || '').trim();
+      const hint = previousHint.includes(decisionLine)
+        ? previousHint
+        : [previousHint, decisionLine].filter(Boolean).join('\n');
+      this.store.updateTask(missionId, answeredTask.id, {
+        status: 'ready',
+        spec: { ...(answeredTask.spec || {}), hint },
+      });
+      this.store.recordEvent(missionId, answeredTask.id, 'user_answered', 'User supplied the requested decision; continuing the task.');
+      task = this.store.getTasks(missionId, m.planVersion).find((candidate) => candidate.id === answeredTask.id);
+      m = this.store.getMission(missionId, { expectedProjectKey });
     }
 
     // High-risk task always requires explicit per-task confirmation right before execution
@@ -214,11 +322,7 @@ export class PanelDispatcher {
     this.#updateBadges(m.projectId, { running: true, needsDecision: false });
 
     const attempt = Number(task.attempts || 0) + 1;
-    const specWithHint = {
-      ...(task.spec || {}),
-      title: task.title,
-      ...(userAnswer ? { hint: `${task.spec?.hint || ''}\nUser decision: ${userAnswer}`.trim() } : {}),
-    };
+    const specWithHint = { ...(task.spec || {}), title: task.title };
 
     const payload = {
       missionId,
@@ -240,7 +344,8 @@ export class PanelDispatcher {
     // Start job execution cleanly via JobQueue
     this.jobs.kick(job).catch(() => {});
 
-    const settledJob = await this.#pollJobUntilDone(missionId, task.id, job.id);
+    const monitor = { detected: false, signals: [], recordedSignals: 0 };
+    const settledJob = await this.#pollJobUntilDone(missionId, task.id, job.id, monitor);
     loopCtrl.currentJobId = null;
 
     const latestMission = this.store.getMission(missionId);
@@ -260,7 +365,7 @@ export class PanelDispatcher {
       this.store.recordEvent(missionId, task.id, 'workspace_attached', `Workspace attached to created project "${createdProj.name}".`, { projectId: createdPid });
     }
 
-    const structuredResult = settledJob.status === 'done'
+    let structuredResult = settledJob.status === 'done'
       ? (settledJob.result || { status: 'failed', summary: 'Empty job result', checks: [], errors: [{ code: 'EMPTY_RESULT', message: 'Missing structured task result' }] })
       : {
           status: 'failed',
@@ -269,6 +374,41 @@ export class PanelDispatcher {
           checks: [],
           errors: [{ code: 'JOB_FAILED', message: settledJob.error || 'Job failed' }],
         };
+
+    if (hasTechnicalFailure(structuredResult) && monitor.signals.length) {
+      const errors = Array.isArray(structuredResult.errors) ? [...structuredResult.errors] : [];
+      const knownMessages = new Set(errors.map((error) => String(error?.message || error)));
+      for (const signal of monitor.signals) {
+        const message = `[${signal.stage}] ${signal.message}`;
+        if (!knownMessages.has(message) && errors.length < 8) {
+          errors.push({ code: 'MONITORED_BUILDER_ERROR', message });
+          knownMessages.add(message);
+        }
+      }
+      structuredResult = { ...structuredResult, errors };
+    }
+
+    const technicalFailure = settledJob.status === 'failed' || hasTechnicalFailure(structuredResult);
+    if (technicalFailure) {
+      if (!monitor.detected) {
+        const evidence = redactText(String(
+          structuredResult.errors?.map((error) => error?.message || error).filter(Boolean).join('; ')
+          || structuredResult.summary
+          || settledJob.error
+          || 'Builder verification failed.',
+        ).slice(0, 1000));
+        this.store.recordEvent(missionId, task.id, 'monitor_error_detected', evidence, {
+          jobId: job.id,
+          source: 'task_result',
+        });
+      }
+      this.store.updateMission(missionId, { status: 'paused' });
+      this.#updateBadges(m.projectId, { running: false, needsDecision: false });
+      this.store.recordEvent(missionId, task.id, 'mission_error_paused', 'AI Panel paused the Plan at the failed task boundary to diagnose the error.', {
+        jobId: job.id,
+        signals: monitor.signals.slice(0, 5),
+      });
+    }
 
     // Load attempt ledger if project exists
     let ledger = null;
@@ -287,15 +427,54 @@ export class PanelDispatcher {
     });
     if (evaluation.source === 'ai_eval') this.store.bumpAiCall(missionId, 1);
 
+    if (technicalFailure) {
+      const rootCause = redactText(String(evaluation.reason || structuredResult.summary || 'The verification failure needs investigation.').slice(0, 600));
+      const builderHint = redactText(String(
+        evaluation.hint
+        || 'Inspect the error output and relevant source/configuration, identify the root cause, make the smallest corrective change, then rerun the failing check and related tests.',
+      ).slice(0, 1200));
+      this.store.recordEvent(missionId, task.id, 'mission_error_diagnosed', rootCause, {
+        jobId: job.id,
+        decision: evaluation.decision,
+        builderHint,
+        signals: monitor.signals.slice(0, 5),
+      });
+    }
+
     await this.#applyEvaluation(missionId, task, structuredResult, evaluation, modelSelection || m.panelModel);
+    if (technicalFailure && autoLoop && !loopCtrl.pauseRequested && !loopCtrl.cancelRequested
+      && ['retry_with_hint', 'replan', 'split_task'].includes(evaluation.decision)) {
+      const recovered = this.store.getMission(missionId);
+      if (recovered?.status === 'paused') {
+        this.store.updateMission(missionId, { status: 'running' });
+        this.#updateBadges(recovered.projectId, { running: true, needsDecision: false });
+        this.store.recordEvent(missionId, task.id, 'mission_recovery_resumed', 'AI Panel prepared bounded Builder repair guidance and resumed the Plan automatically.', {
+          decision: evaluation.decision,
+        });
+      }
+    }
+    if (technicalFailure) {
+      const diagnosedMission = this.store.getMission(missionId);
+      await this.#notifyErrorDiagnosis(diagnosedMission || m, task, evaluation, {
+        automaticallyResumed: diagnosedMission?.status === 'running' && autoLoop,
+      });
+    }
+
     const doneCheck = await this.#finalizeIfComplete(missionId);
+    let finalMission = doneCheck.mission;
+    if (!autoLoop && !doneCheck.finished && finalMission?.status === 'running') {
+      this.store.updateMission(missionId, { status: 'approved' });
+      this.#updateBadges(finalMission.projectId, { running: false, needsDecision: false });
+      finalMission = this.store.getMission(missionId);
+    }
     return {
       ok: evaluation.decision === 'passed',
       taskId: task.id,
       evaluation,
       result: structuredResult,
       finished: doneCheck.finished,
-      mission: doneCheck.mission,
+      paused: technicalFailure && !autoLoop && finalMission?.status === 'paused',
+      mission: finalMission,
     };
   }
 
@@ -307,7 +486,7 @@ export class PanelDispatcher {
       while (!ctrl.cancelRequested && !ctrl.pauseRequested) {
         const cur = this.store.getMission(missionId, { expectedProjectKey });
         if (!cur || ['done', 'failed', 'cancelled', 'paused', 'blocked'].includes(cur.status)) break;
-        const step = await this.runNextTask(missionId, { expectedProjectKey, confirmHighRisk: false, modelSelection });
+        const step = await this.runNextTask(missionId, { expectedProjectKey, confirmHighRisk: false, modelSelection, autoLoop: true });
         if (step.finished || step.blocked || step.needsConfirmation || step.cancelled || step.paused) break;
         if (step.busy) {
           await sleep(Math.max(200, this.pollIntervalMs * 2));
@@ -320,7 +499,7 @@ export class PanelDispatcher {
     return this.store.getMission(missionId);
   }
 
-  async #pollJobUntilDone(missionId, taskId, jobId) {
+  async #pollJobUntilDone(missionId, taskId, jobId, monitor = { detected: false, signals: [], recordedSignals: 0 }) {
     const started = Date.now();
     let seenEvents = 0;
     while (Date.now() - started < this.jobTimeoutMs) {
@@ -337,14 +516,74 @@ export class PanelDispatcher {
         if (ev?.message) {
           this.store.recordEvent(missionId, taskId, 'builder_progress', `[${ev.stage || 'step'}] ${ev.message}`, { jobId });
         }
+        if (isFailureEvent(ev)) {
+          const signal = {
+            stage: String(ev.stage || 'builder').slice(0, 80),
+            status: String(ev.status || 'failed').slice(0, 24),
+            message: redactText(String(ev.message || 'Builder reported an error.').slice(0, 600)),
+          };
+          monitor.detected = true;
+          if (monitor.recordedSignals < 5) {
+            monitor.signals.push(signal);
+            monitor.recordedSignals += 1;
+            this.store.recordEvent(missionId, taskId, 'monitor_error_detected', signal.message, {
+              jobId,
+              stage: signal.stage,
+              status: signal.status,
+            });
+          }
+        }
       }
       if (['done', 'failed', 'cancelled', 'paused'].includes(job.status)) {
+        if (job.status === 'failed' && !monitor.detected) {
+          const signal = {
+            stage: String(job.stage || 'builder').slice(0, 80),
+            status: 'failed',
+            message: redactText(String(job.error || 'Builder job failed.').slice(0, 600)),
+          };
+          monitor.detected = true;
+          monitor.signals.push(signal);
+          this.store.recordEvent(missionId, taskId, 'monitor_error_detected', signal.message, {
+            jobId,
+            stage: signal.stage,
+            status: signal.status,
+          });
+        }
         return job;
       }
       await sleep(this.pollIntervalMs);
     }
     this.jobs.requestCancel?.(jobId);
     return { status: 'failed', error: 'Mission task timed out.' };
+  }
+
+  async #notifyErrorDiagnosis(mission, task, evaluation, { automaticallyResumed = false } = {}) {
+    if (!this.memory || !mission) return;
+    const vi = String(mission.language || '').toLowerCase().includes('vietnam');
+    const rootCause = redactText(String(evaluation.reason || 'The failure needs further investigation.').slice(0, 600));
+    const builderHint = redactText(String(
+      evaluation.hint
+      || 'Inspect the failing output, locate the underlying cause, apply the smallest fix, and rerun the failed verification.',
+    ).slice(0, 1200));
+    const next = automaticallyResumed
+      ? (vi
+          ? 'AI Builder sẽ áp dụng hướng dẫn sửa lỗi và tiếp tục trong giới hạn phục hồi đã cấu hình.'
+          : 'AI Builder will apply this guidance and continue within the configured recovery budget.')
+      : (evaluation.decision === 'budget_blocked' || (mission.status === 'blocked' && evaluation.decision !== 'ask_user')
+          ? (vi ? 'Plan đang bị chặn; xem thông báo chặn phục hồi để biết giới hạn hoặc hành động cần thiết.' : 'The Plan remains blocked; see the recovery notice for the limit or action required.')
+          : evaluation.decision === 'ask_user'
+            ? (vi ? 'Plan đang chờ quyết định cần thiết của bạn.' : 'The Plan is waiting for your required decision.')
+            : (vi ? 'Plan đã tạm dừng; tiếp tục để áp dụng hướng dẫn sửa lỗi.' : 'The Plan remains paused; resume it to apply the repair guidance.'));
+    const content = vi
+      ? `⚠ AI Panel phát hiện lỗi khi chạy “${task.title}” và đã tạm dừng Plan.\nNguyên nhân / bằng chứng: ${rootCause}\nHướng dẫn cho AI Builder: ${builderHint}\n${next}`
+      : `⚠ AI Panel detected an error while running “${task.title}” and paused the Plan.\nRoot cause / evidence: ${rootCause}\nGuidance for AI Builder: ${builderHint}\n${next}`;
+    this.memory.appendMessage(mission.projectId, {
+      role: 'assistant',
+      content: redactText(content),
+      source: 'panel-dispatcher',
+      meta: { missionId: mission.id, taskId: task.id, status: mission.status, kind: 'mission_error_diagnosed' },
+    });
+    this.memory.markUnread(mission.projectId, 1);
   }
 
   async #applyEvaluation(missionId, task, result, evaluation, modelSelection) {
@@ -387,15 +626,32 @@ export class PanelDispatcher {
       const curTasks = m.tasks || [];
       const nextVer = m.planVersion + 1;
       const idx = curTasks.findIndex((t) => t.id === task.id);
-      const inserted = evaluation.subTasks.slice(0, 3).map((st, sIdx) => ({
+      const maxTasks = Number(m.budget?.maxTasks ?? 12);
+      const maxInserted = Math.max(0, Math.min(3, maxTasks - curTasks.length + 1));
+      const inserted = evaluation.subTasks.slice(0, maxInserted).map((st, sIdx) => ({
         id: `${task.id}_s${sIdx + 1}`,
         title: st.title || `${task.title} (${sIdx + 1})`,
-        goal: st.goal || task.spec?.goal,
-        scope: task.spec?.scope,
+        spec: {
+          goal: st.goal || task.spec?.goal,
+          displayGoal: st.title || `${task.title} (${sIdx + 1})`,
+          scope: task.spec?.scope,
+          acceptance: st.acceptance || task.spec?.acceptance || ['Verification passes'],
+          kind: task.spec?.kind || 'code',
+          estimate: task.spec?.estimate || { minutes: 4, complexity: 'medium' },
+          hint: st.hint || evaluation.hint || '',
+        },
         dependsOn: sIdx === 0 ? (task.dependsOn || []) : [`${task.id}_s${sIdx}`],
-        acceptance: st.acceptance || task.spec?.acceptance || ['Verification passes'],
         risk: task.risk,
       }));
+      if (inserted.length < 2) {
+        await this.#blockForBudget(
+          missionId,
+          task.id,
+          `Task limit reached (${curTasks.length}/${maxTasks}); no room for an alternative task plan.`,
+          'BUDGET_TASKS',
+        );
+        return;
+      }
       const merged = [
         ...curTasks.slice(0, idx),
         ...inserted,
@@ -437,6 +693,16 @@ export class PanelDispatcher {
         });
         return;
       }
+    }
+
+    if (evaluation.decision === 'budget_blocked') {
+      await this.#blockForBudget(
+        missionId,
+        task.id,
+        evaluation.reason || 'The Mission recovery budget is exhausted.',
+        evaluation.code || 'BUDGET_RECOVERY',
+      );
+      return;
     }
 
     if (evaluation.decision === 'abort') {
@@ -510,6 +776,32 @@ export class PanelDispatcher {
         status: 'blocked',
         options: (options || []).slice(0, 4).map((o) => ({ label: String(o), value: String(o) })),
       },
+    });
+    this.memory.markUnread(mission.projectId, 1);
+  }
+
+  async #blockForBudget(missionId, taskId, reason, code = 'BUDGET_RECOVERY') {
+    const mission = this.store.getMission(missionId);
+    if (!mission) return null;
+    if (taskId) this.store.updateTask(missionId, taskId, { status: 'blocked' });
+    this.store.updateMission(missionId, { status: 'blocked' });
+    this.#updateBadges(mission.projectId, { running: false, needsDecision: false, unread: 1 });
+    this.store.recordEvent(missionId, taskId, 'budget_blocked', reason, { code });
+    await this.#notifyBudgetBlocked(mission, reason);
+    return this.store.getMission(missionId);
+  }
+
+  async #notifyBudgetBlocked(mission, reason) {
+    if (!this.memory) return;
+    const vi = String(mission.language || '').toLowerCase().includes('vietnam');
+    const content = vi
+      ? `⏸ Mission "${mission.title}" đã hết ngân sách phục hồi:\n${reason}\nHãy tạo kế hoạch mới để tiếp tục; hệ thống sẽ không tự ý vượt giới hạn lần thử.`
+      : `⏸ Mission "${mission.title}" exhausted its recovery budget:\n${reason}\nCreate a new plan to continue; the system will not exceed the configured attempt limits.`;
+    this.memory.appendMessage(mission.projectId, {
+      role: 'assistant',
+      content: redactText(content),
+      source: 'panel-dispatcher',
+      meta: { missionId: mission.id, status: 'budget_blocked' },
     });
     this.memory.markUnread(mission.projectId, 1);
   }

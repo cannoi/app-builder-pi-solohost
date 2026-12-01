@@ -233,7 +233,7 @@ test('G9. app killed after start is reported as crashed, never as running', asyn
   const r = await preview.run({ sourcePath: root, projectSlug: 'acc-g9', timeout: 15 });
   assert.equal(r.status, 'passed', r.error);
   const pid = preview.listActive().find((x) => x.slug === 'acc-g9').pid;
-  process.kill(-pid, 'SIGKILL');
+  await killProcessTree({ pid, kill: () => { try { process.kill(pid, 'SIGKILL'); } catch {} } });
   await new Promise((res) => setTimeout(res, 600));
   const st = await preview.status({ projectSlug: 'acc-g9' });
   assert.equal(st.status, 'crashed');

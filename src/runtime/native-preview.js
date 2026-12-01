@@ -245,7 +245,7 @@ export class NativePreview {
     state.stopping = true;
     if (state.server) { try { state.server.closeAllConnections?.(); state.server.close(); } catch { /* */ } }
     if (state.child) {
-      killProcessTree(state.child);
+      await killProcessTree(state.child);
       const until = Date.now() + 3000;
       while (Date.now() < until && !state.exit && isAlive(state.child.pid)) await sleep(50);
       if (isAlive(state.child.pid)) { try { process.kill(-state.child.pid, 'SIGKILL'); } catch { /* */ } }
@@ -319,6 +319,9 @@ export class NativePreview {
         return { ok: false, code: 'TOOLCHAIN_MISSING', error: `"${argv[0]}" is not installed here.`, phase: 'startup' };
       }
       const child = spawnProcess(sourcePath, argv, port, state);
+      if (!child) {
+        return { ok: false, code: 'TOOLCHAIN_MISSING', error: String(state.spawnError?.message || 'Runtime command could not be started.'), phase: 'startup' };
+      }
       state.child = child;
       state.pid = child.pid;
 
@@ -356,7 +359,7 @@ export class NativePreview {
         return { ok: true };
       }
       lastError = ready;
-      killProcessTree(child);
+      await killProcessTree(child);
       state.child = null;
       if (ready.code === 'PORT_CONFLICT' && attempt < maxAttempts) {
         this.log?.warn?.(`[preview] port ${port} conflict, retrying (${attempt}/${maxAttempts})`);
@@ -526,13 +529,14 @@ function runInstaller(bin, args, cwd) {
     const finish = (r) => { if (!done) { done = true; clearTimeout(timer); resolve(r); } };
     let child;
     try {
-      child = spawn(bin, args, { cwd, env: safeEnv({}), stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+      child = spawnResolved(bin, args, { cwd, env: safeEnv({}), stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     } catch (err) {
-      return resolve({ ok: false, code: 'TOOLCHAIN_MISSING', error: String(err?.message || err) });
+      return resolve({ ok: false, code: err.code === 'TOOLCHAIN_MISSING' || err.code === 'ENOENT' ? 'TOOLCHAIN_MISSING' : 'INSTALL_FAILED', error: String(err?.message || err) });
     }
     timer = setTimeout(() => {
-      killProcessTree(child);
-      finish({ ok: false, code: 'INSTALL_TIMEOUT', error: `Install took longer than ${Math.round(INSTALL_TIMEOUT_MS / 1000)}s.` });
+      killProcessTree(child).finally(() => {
+        finish({ ok: false, code: 'INSTALL_TIMEOUT', error: `Install took longer than ${Math.round(INSTALL_TIMEOUT_MS / 1000)}s.` });
+      });
     }, INSTALL_TIMEOUT_MS);
     child.stdout?.on('data', (c) => { out = (out + c).slice(-2000); });
     child.stderr?.on('data', (c) => { out = (out + c).slice(-2000); });
@@ -567,6 +571,37 @@ export function buildLaunchArgv(profile, pkg, port, deps = {}) {
   return argv;
 }
 
+export function resolveSpawnCommand(bin, args = [], {
+  platform = process.platform,
+  execPath = process.execPath,
+  npmExecPath = process.env.npm_execpath || '',
+} = {}) {
+  if (platform !== 'win32' || !['npm', 'npx'].includes(path.basename(bin).replace(/\.(cmd|exe)$/i, '').toLowerCase())) {
+    return { bin, args };
+  }
+
+  const commandName = path.basename(bin).replace(/\.(cmd|exe)$/i, '').toLowerCase();
+  const cliName = commandName === 'npm' ? 'npm-cli.js' : 'npx-cli.js';
+  const cliDirs = [
+    ...(npmExecPath ? [path.dirname(npmExecPath)] : []),
+    path.join(path.dirname(execPath), 'node_modules', 'npm', 'bin'),
+  ];
+  const cliPath = cliDirs
+    .map((dir) => path.join(dir, cliName))
+    .find((candidate) => fssync.existsSync(candidate));
+  if (!cliPath) {
+    const error = new Error(`Could not locate ${cliName} for Windows Node.js at ${path.dirname(execPath)}.`);
+    error.code = 'TOOLCHAIN_MISSING';
+    throw error;
+  }
+  return { bin: execPath, args: [cliPath, ...args] };
+}
+
+function spawnResolved(bin, args, options) {
+  const resolved = resolveSpawnCommand(bin, args);
+  return spawn(resolved.bin, resolved.args, options);
+}
+
 function spawnProcess(sourcePath, argv, port, state) {
   const dataDir = path.join(sourcePath, 'data');
   try { fssync.mkdirSync(dataDir, { recursive: true }); } catch { /* */ }
@@ -581,7 +616,13 @@ function spawnProcess(sourcePath, argv, port, state) {
     CI: '1',
   });
   const [bin, ...args] = argv;
-  const child = spawn(bin, args, { cwd: sourcePath, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let child;
+  try {
+    child = spawnResolved(bin, args, { cwd: sourcePath, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (err) {
+    state.spawnError = err;
+    return null;
+  }
   child.stdout?.on('data', (c) => { state.stdout = clip(`${state.stdout}${String(c || '')}`); });
   child.stderr?.on('data', (c) => { state.stderr = clip(`${state.stderr}${String(c || '')}`); });
   child.on('error', (err) => { state.spawnError = err; });
@@ -599,11 +640,37 @@ function isAlive(pid) {
 }
 
 export function killProcessTree(child) {
-  if (!child || !child.pid) return;
+  if (!child || !child.pid) return Promise.resolve();
+  if (process.platform === 'win32') {
+    return new Promise((resolve) => {
+      let killer;
+      try {
+        killer = spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {
+          windowsHide: true,
+          stdio: 'ignore',
+        });
+      } catch {
+        try { child.kill(); } catch {}
+        resolve();
+        return;
+      }
+      killer.once('error', () => {
+        try { child.kill(); } catch {}
+        resolve();
+      });
+      killer.once('close', () => {
+        if (isAlive(child.pid)) {
+          try { child.kill(); } catch {}
+        }
+        resolve();
+      });
+    });
+  }
   try { process.kill(-child.pid, 'SIGTERM'); } catch { try { child.kill('SIGTERM'); } catch { /* */ } }
   setTimeout(() => {
     try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* */ } }
   }, 2500).unref?.();
+  return Promise.resolve();
 }
 
 function safeEnv(extra = {}) {

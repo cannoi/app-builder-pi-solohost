@@ -2072,6 +2072,32 @@ $('chat').addEventListener('scroll', maybeJump);
 setBusy(false, 'Ready');
 $('chat').addEventListener('click', (e) => { const b = e.target.closest('[data-container]'); if (b) inspectNamedContainer(b.dataset.container); });
 
+// Keep Builder's active project and live job view synchronized with AI Panel missions.
+window.addEventListener('paf-panel-mission', (event) => {
+  const detail = event?.detail || {};
+  const mission = detail.mission || null;
+  const projectId = detail.projectId || null;
+  if (!mission) return;
+  (async () => {
+    if (projectId && state.projectId !== projectId) {
+      await openProject(projectId, false);
+    }
+    const tasks = Array.isArray(mission.tasks) ? mission.tasks : [];
+    const activeTask = tasks.find((task) => task.status === 'running')
+      || tasks.find((task) => task.status === 'blocked')
+      || tasks.find((task) => task.status === 'pending' || task.status === 'ready');
+    const jobId = activeTask?.jobId || activeTask?.job_id || null;
+    if (jobId) {
+      watch(jobId);
+    } else if (mission.status === 'running') {
+      const latestProgress = (mission.events || []).slice().reverse().find((ev) => ev.kind === 'builder_progress' || ev.kind === 'task_started');
+      if (latestProgress?.message) add('system', `↻ ${latestProgress.message}`);
+    }
+  })().catch((err) => {
+    console.warn('[ai-panel] Builder project sync', err?.message || err);
+  });
+});
+
 
 function renderOverwriteConfirm(result = {}) {
   const chat = $('chat');

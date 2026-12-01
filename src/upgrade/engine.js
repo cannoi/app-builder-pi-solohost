@@ -476,27 +476,50 @@ export async function applyUpgrade({
   for (const f of files) {
     const rel = normalize(f.path);
     if (!rel || rel.startsWith('/') || rel.includes('..') || fileClass(rel) === 'ABSOLUTELY_PROTECTED') {
+      await snapshots.restore(project, checkpoint.id).catch(() => {});
       throw new Error(`Upgrade attempted to modify a protected or unsafe file: ${rel}`);
     }
-    if (Buffer.byteLength(f.content, 'utf8') > 1024 * 1024) throw new Error(`Upgrade file is too large: ${rel}`);
+    if (Buffer.byteLength(f.content, 'utf8') > 1024 * 1024) {
+      await snapshots.restore(project, checkpoint.id).catch(() => {});
+      throw new Error(`Upgrade file is too large: ${rel}`);
+    }
   }
 
-  const written = await writeGeneratedFiles(sourceDir, files);
-  const after = await fileManifest(sourceDir);
-  const changed = diffManifest(before, after);
-  const expectedFiles = [...written, ...(plan.expected_files || plan.expectedFiles || []), ...(plan.derived_files || plan.derivedFiles || [])].map(normalize);
-  const unexpected = changed.filter((f) => !expectedFiles.includes(normalize(f)));
-  if (unexpected.length) {
-    await snapshots.restore(project, checkpoint.id);
-    throw new Error(`Upgrade rolled back: unexpected files changed: ${unexpected.join(', ')}`);
-  }
+  let written = [];
+  let after = before;
+  let verification = { ok: true, checks: [], errors: [] };
+  try {
+    written = await writeGeneratedFiles(sourceDir, files);
+    after = await fileManifest(sourceDir);
+    const changed = diffManifest(before, after);
+    const expectedFiles = [...written, ...(plan.expected_files || plan.expectedFiles || []), ...(plan.derived_files || plan.derivedFiles || [])].map(normalize);
+    const unexpected = changed.filter((f) => !expectedFiles.includes(normalize(f)));
+    if (unexpected.length) {
+      throw new Error(`Upgrade rolled back: unexpected files changed: ${unexpected.join(', ')}`);
+    }
 
-  // Upgrade verification is targeted and evidence-based. It must never become the
-  // Build quality gate. The imported app is treated as the working baseline.
-  const verification = await verifyUpgradeChanges(sourceDir, written);
-  if (!verification.ok) {
-    await snapshots.restore(project, checkpoint.id);
-    throw new Error(`UPGRADE_TARGETED_VERIFY_FAILED\n${verification.errors.join('\n')}`);
+    // Upgrade verification is targeted and evidence-based. It must never become the
+    // Build quality gate. The imported app is treated as the working baseline.
+    verification = await verifyUpgradeChanges(sourceDir, written);
+    if (!verification.ok) {
+      throw new Error(`UPGRADE_TARGETED_VERIFY_FAILED\n${verification.errors.join('\n')}`);
+    }
+  } catch (err) {
+    await snapshots.restore(project, checkpoint.id).catch(() => {});
+    if (session) await updateUpgradeSession(projects, project, {
+      status: 'paused',
+      resumable: true,
+      phase: 'plan',
+      currentStep: 'diagnose',
+      lastError: {
+        code: /UPGRADE_TARGETED_VERIFY_FAILED/.test(String(err?.message || ''))
+          ? 'UPGRADE_TARGETED_VERIFY_FAILED'
+          : 'UPGRADE_PATCH_ROLLBACK',
+        message: String(err?.message || err).slice(0, 1200),
+        at: new Date().toISOString(),
+      },
+    }).catch(() => {});
+    throw err;
   }
 
   const sourceHash = manifestHash(after);

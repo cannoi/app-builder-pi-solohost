@@ -6,6 +6,34 @@ import { normalizeProjectKey, GENERAL_PROJECT_KEY } from './memory.js';
 import { missionsEnabled } from './service.js';
 import { redactDeep } from './redact.js';
 
+const MAX_INTAKE_FILE_BYTES = 64 * 1024 * 1024;
+const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+function normalizeIntakeFiles(files) {
+  return files.map((file, index) => {
+    if (Buffer.isBuffer(file?.buffer)) return file;
+    const encoded = file?.base64;
+    if (typeof encoded !== 'string' || !BASE64_RE.test(encoded)) {
+      throw Object.assign(new Error(`File ${index + 1} has an invalid upload format.`), { code: 'INVALID_FILE' });
+    }
+    if (encoded.length > Math.ceil(MAX_INTAKE_FILE_BYTES / 3) * 4) {
+      throw Object.assign(new Error(`File ${file.name || index + 1} exceeds 64MB limit.`), { code: 'FILE_TOO_LARGE' });
+    }
+    const buffer = Buffer.from(encoded, 'base64');
+    if (buffer.length > MAX_INTAKE_FILE_BYTES) {
+      throw Object.assign(new Error(`File ${file.name || index + 1} exceeds 64MB limit.`), { code: 'FILE_TOO_LARGE' });
+    }
+    if (file.size !== undefined && Number(file.size) !== buffer.length) {
+      throw Object.assign(new Error(`File ${file.name || index + 1} has an invalid size.`), { code: 'INVALID_FILE' });
+    }
+    return {
+      originalname: String(file.name || file.originalname || `upload-${index + 1}`),
+      mimetype: String(file.mime || file.mimetype || 'application/octet-stream'),
+      buffer,
+    };
+  });
+}
+
 export function registerPanelRoutes(app, panel) {
   if (!app || !panel) return;
 
@@ -175,7 +203,8 @@ export function registerPanelRoutes(app, panel) {
     try {
       const b = req.body || {};
       const projectKey = normalizeProjectKey(b.projectKey || b.projectId || GENERAL_PROJECT_KEY);
-      const files = Array.isArray(b.files) ? b.files : (b.file ? [b.file] : []);
+      const incomingFiles = Array.isArray(b.files) ? b.files : (b.file ? [b.file] : []);
+      const files = normalizeIntakeFiles(incomingFiles);
       const text = String(b.text || b.requirements || b.message || '');
       let answers = b.answers || null;
       if (typeof answers === 'string') {
@@ -196,7 +225,7 @@ export function registerPanelRoutes(app, panel) {
       });
       res.json({ ok: true, intake: record });
     } catch (err) {
-      const status = ['TEXT_TOO_LARGE', 'TOO_MANY_FILES', 'FILE_TOO_LARGE', 'ZIP_SLIP', 'ZIP_LIMIT', 'ZIP_BOMB', 'ZIP_SYMLINK'].includes(err?.code) ? 400 : 500;
+      const status = ['TEXT_TOO_LARGE', 'TOO_MANY_FILES', 'FILE_TOO_LARGE', 'INVALID_FILE', 'ZIP_SLIP', 'ZIP_LIMIT', 'ZIP_BOMB', 'ZIP_SYMLINK'].includes(err?.code) ? 400 : 500;
       res.status(status).json({ ok: false, code: err?.code || 'INTAKE_ERROR', error: err?.message || 'Intake failed' });
     }
   });
@@ -314,7 +343,7 @@ export function registerPanelRoutes(app, panel) {
       });
       res.json({ ok: true, mission });
     } catch (err) {
-      const codeMap = { NOT_FOUND: 404, WORKSPACE_ISOLATION: 403, INVALID_STATE: 400 };
+      const codeMap = { NOT_FOUND: 404, WORKSPACE_ISOLATION: 403, INVALID_STATE: 400, RECOVERY_BUDGET_EXHAUSTED: 409 };
       res.status(codeMap[err?.code] || 500).json({ ok: false, code: err?.code, error: err?.message });
     }
   });

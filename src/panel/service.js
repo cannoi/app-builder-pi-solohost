@@ -23,6 +23,44 @@ export function missionsEnabled() {
   return String(process.env.PANEL_MISSIONS || 'on').toLowerCase() !== 'off';
 }
 
+const PLAN_ACCEPTANCE_RE = /^\s*(?:yes|yeah|yep|ok(?:ay)?|sure|approved?|i agree|i accept|accept|go ahead|proceed|do it|implement(?: it)?|start now|sounds good|let['’]s do it|đồng ý|tôi đồng ý|chấp nhận|tôi chấp nhận|được|làm đi|làm theo|triển khai|bắt đầu|chốt|chọn phương án\s*(?:[1-3]|một|hai|ba))(?:$|[\s,.;:!?-])/i;
+const PLAN_PROPOSAL_RE = /(?:\b(?:propos(?:e|al|ed)|recommend(?:ation|ed)?|suggest(?:ion|ed)?|approach|option|plan|upgrade|implement(?:ation)?)\b|đề xuất|phương án|gợi ý|kế hoạch|giải pháp|nâng cấp|triển khai|tôi sẽ|nên)/i;
+const PLAN_REJECTION_RE = /(?:\bno\b|\bnot\b|\bdon't\b|\bdo not\b|không|chưa|đừng|khoan|đợi|hold on|wait)/i;
+
+function acceptedProposalContext(messages, acceptance, language) {
+  const previous = Array.isArray(messages) ? messages : [];
+  const last = previous[previous.length - 1];
+  if (last?.role !== 'assistant' || last.meta?.missionId) return null;
+  const proposalText = String(last.content || '').trim();
+  if (!proposalText || !PLAN_PROPOSAL_RE.test(proposalText)) return null;
+  if (!PLAN_ACCEPTANCE_RE.test(acceptance) || PLAN_REJECTION_RE.test(acceptance) || /[?？]\s*$/.test(acceptance)) return null;
+
+  const recent = previous.slice(-6).map((message) => ({
+    role: message.role === 'assistant' ? 'assistant' : 'user',
+    content: String(message.content || '').slice(0, 500),
+  }));
+  const userRequests = recent.filter((message) => message.role === 'user').map((message) => message.content).slice(-3);
+  const latestRequest = userRequests[userRequests.length - 1] || 'the requested project changes';
+  const goal = `Implement the user's request using the approach accepted in the AI Panel conversation: ${latestRequest}`.slice(0, 700);
+  return {
+    goal,
+    brief: {
+      goal,
+      language,
+      originalRequests: userRequests,
+      acceptedProposal: proposalText.slice(0, 1800),
+      recentDiscussion: recent,
+      userAcceptance: acceptance.slice(0, 400),
+    },
+    proposal: {
+      id: 'accepted-chat-proposal',
+      title: 'AI Panel proposal accepted by the user',
+      summary: proposalText.slice(0, 1800),
+      risk: 'medium',
+    },
+  };
+}
+
 export class PanelService {
   constructor({ cfg = null, db = null, ai = null, projects = null, jobs = null, log = null, maxToolCalls = 8 } = {}) {
     this.cfg = cfg;
@@ -261,7 +299,82 @@ export class PanelService {
       this.memory.updateProfile({ language: effectiveLang });
     }
 
-    if (!this.isBuilderConfigured()) {
+    const builderConfigured = this.isBuilderConfigured();
+    const priorMessages = this.memory.getMessages(key, 12);
+    const explicitPlanIntent = Boolean(makePlan) || (
+      !cleanMsg.endsWith('?') &&
+      /^(lập kế hoạch|tạo kế hoạch|lên kế hoạch|create a plan|make a plan|plan a mission)\b/i.test(cleanMsg)
+    );
+    const acceptedProposal = !explicitPlanIntent && !legacyTask
+      ? acceptedProposalContext(priorMessages, cleanMsg, effectiveLang)
+      : null;
+    let userMessagePersisted = false;
+    if ((explicitPlanIntent || acceptedProposal) && missionsEnabled() && !legacyTask) {
+      this.memory.appendMessage(key, { role: 'user', content: cleanMsg, meta: { language: effectiveLang } });
+      userMessagePersisted = true;
+      try {
+        const mission = await this.createMission({
+          projectKey: key,
+          goal: acceptedProposal?.goal || cleanMsg,
+          brief: acceptedProposal?.brief || {},
+          proposal: acceptedProposal?.proposal || null,
+          uiLocale: uiLocale || context?.uiLocale || '',
+          acceptLanguage,
+        });
+        const vi = effectiveLang === 'Vietnamese';
+        const stepLines = (mission.tasks || []).map((t, i) => `${i + 1}. ${t.title}`).join('\n');
+        const reply = vi
+          ? acceptedProposal
+            ? `Tôi đã chuyển phương án bạn chấp nhận thành Plan "${mission.title}" gồm ${(mission.tasks || []).length} bước:\n${stepLines}\n\nBạn có thể xem trong tab Kế hoạch hoặc bấm "▶ Bắt đầu làm ngay".`
+            : `Tôi đã lập kế hoạch "${mission.title}" gồm ${(mission.tasks || []).length} bước:\n${stepLines}\n\nBạn có thể bấm "▶ Bắt đầu làm ngay" bên dưới hoặc xem trong tab Kế hoạch.`
+          : acceptedProposal
+            ? `I turned the approach you accepted into the Builder Plan "${mission.title}" (${(mission.tasks || []).length} steps):\n${stepLines}\n\nInspect it in the Plan tab or tap "▶ Start now".`
+            : `I created the plan "${mission.title}" (${(mission.tasks || []).length} steps):\n${stepLines}\n\nTap "▶ Start now" below or inspect it in the Plan tab.`;
+        const options = [{ label: vi ? '▶ Bắt đầu làm ngay' : '▶ Start now', value: '__START_MISSION__' }];
+        const actions = [{ action: 'open_tab', value: 'plan' }];
+        const planEv = (mission.events || []).find((e) => e.kind === 'plan_generated');
+        const provider = planEv?.data?.provider || this.ai?.status?.()?.primary || 'builder-hub';
+        const model = planEv?.data?.model || 'planner';
+        const savedMsg = this.memory.appendMessage(key, {
+          role: 'assistant',
+          content: redactText(reply),
+          provider,
+          model,
+          source: 'panel-planner',
+          meta: {
+            missionId: mission.id,
+            language: effectiveLang,
+            options,
+            actions,
+          },
+        });
+        const configuredNow = this.isBuilderConfigured();
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            reply: redactText(reply),
+            mission,
+            actions,
+            options,
+            configured: configuredNow,
+            source: 'panel-planner',
+            provider,
+            model,
+            projectKey: key,
+            modelMode: ws.modelMode || 'auto',
+            usedFallback: false,
+            fallbackNotice: null,
+            toolTrace: [],
+            message: savedMsg,
+          },
+        };
+      } catch (planErr) {
+        this.log?.warn?.('panel.chat.plan_fallback', { error: planErr?.message });
+      }
+    }
+
+    if (!builderConfigured) {
       const vi = effectiveLang === 'Vietnamese';
       const reply = vi
         ? 'App Builder — Pi SoloHost. Chưa có AI. Mở ⚙ Cài đặt → thêm Gemini (hoặc DeepSeek/Custom) → Lưu, rồi chat lại ở panel.'
@@ -282,67 +395,8 @@ export class PanelService {
     }
 
     // Persist user message to isolated workspace
-    this.memory.appendMessage(key, { role: 'user', content: cleanMsg, meta: { language: effectiveLang } });
-
-    // Direct plain-language Chat -> Mission Plan when explicitly requested via makePlan button or clear planning command
-    const explicitPlanIntent = Boolean(makePlan) || (
-      !cleanMsg.endsWith('?') &&
-      /^(lập kế hoạch|tạo kế hoạch|lên kế hoạch|create a plan|make a plan|plan a mission)\b/i.test(cleanMsg)
-    );
-    if (explicitPlanIntent && missionsEnabled() && !legacyTask) {
-      try {
-        const mission = await this.createMission({
-          projectKey: key,
-          goal: cleanMsg,
-          uiLocale: uiLocale || context?.uiLocale || '',
-          acceptLanguage,
-        });
-        const vi = effectiveLang === 'Vietnamese';
-        const stepLines = (mission.tasks || []).map((t, i) => `${i + 1}. ${t.title}`).join('\n');
-        const reply = vi
-          ? `Tôi đã lập kế hoạch "${mission.title}" gồm ${(mission.tasks || []).length} bước:\n${stepLines}\n\nBạn có thể bấm "▶ Bắt đầu làm ngay" bên dưới hoặc xem trong tab Kế hoạch.`
-          : `I created the plan "${mission.title}" (${(mission.tasks || []).length} steps):\n${stepLines}\n\nTap "▶ Start now" below or inspect it in the Plan tab.`;
-        const options = [{ label: vi ? '▶ Bắt đầu làm ngay' : '▶ Start now', value: '__START_MISSION__' }];
-        const actions = [{ action: 'open_tab', value: 'plan' }];
-        const planEv = (mission.events || []).find((e) => e.kind === 'plan_generated');
-        const provider = planEv?.data?.provider || this.ai?.status?.()?.primary || 'builder-hub';
-        const model = planEv?.data?.model || 'planner';
-        const savedMsg = this.memory.appendMessage(key, {
-          role: 'assistant',
-          content: redactText(reply),
-          provider,
-          model,
-          source: 'panel-planner',
-          meta: {
-            missionId: mission.id,
-            language: effectiveLang,
-            options,
-            actions,
-          },
-        });
-        return {
-          status: 200,
-          body: {
-            ok: true,
-            reply: redactText(reply),
-            mission,
-            actions,
-            options,
-            configured: true,
-            source: 'panel-planner',
-            provider,
-            model,
-            projectKey: key,
-            modelMode: ws.modelMode || 'auto',
-            usedFallback: false,
-            fallbackNotice: null,
-            toolTrace: [],
-            message: savedMsg,
-          },
-        };
-      } catch (planErr) {
-        this.log?.warn?.('panel.chat.plan_fallback', { error: planErr?.message });
-      }
+    if (!userMessagePersisted) {
+      this.memory.appendMessage(key, { role: 'user', content: cleanMsg, meta: { language: effectiveLang } });
     }
 
     // Refresh projectDigest in background/non-blocking if project workspace

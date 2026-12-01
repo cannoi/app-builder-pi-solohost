@@ -102,11 +102,18 @@ export async function detectRuntimeProfile(sourceDir) {
   if (hasExact('pom.xml') || hasExact('build.gradle')) signals.push('java');
 
   const inferredNodeEntry = inferNodeEntry(files, pkg);
+  const explicitServerEntry = new Set([
+    'server.js', 'src/server.js', 'server.mjs', 'src/server.mjs', 'server.cjs', 'src/server.cjs',
+  ]).has(inferredNodeEntry);
+  const browserScriptOnly = hasIndex && !pkg.name && !scripts.start
+    && !signals.includes('node-server') && !explicitServerEntry;
   const hasRunnableNode = Boolean(
-    signals.includes('node-server')
-    || (scripts.start && !/\bvite(?:\s+preview)?\b/i.test(scripts.start))
-    || (pkg.name && inferredNodeEntry)
-    || (!signals.includes('vite') && !signals.includes('next') && !signals.includes('nuxt') && inferredNodeEntry)
+    !browserScriptOnly && (
+      signals.includes('node-server')
+      || (scripts.start && !/\bvite(?:\s+preview)?\b/i.test(scripts.start))
+      || (pkg.name && inferredNodeEntry)
+      || (!signals.includes('vite') && !signals.includes('next') && !signals.includes('nuxt') && inferredNodeEntry)
+    )
   );
 
   // --- Decision tree (ordered: runnable stacks BEFORE container-only fallback) ---

@@ -14,8 +14,40 @@ const VALID_DECISIONS = new Set([
   'replan',
   'skip_with_reason',
   'ask_user',
+  'budget_blocked',
   'abort',
 ]);
+
+function alternativeTasks(mission, task, reason) {
+  const vi = String(mission?.language || '').toLowerCase().includes('vietnam');
+  const title = String(task?.title || 'task').slice(0, 120);
+  const detail = redactText(String(reason || 'reported technical failure').slice(0, 240));
+  return vi
+    ? [
+        {
+          title: `Chẩn đoán nguyên nhân: ${title}`,
+          goal: `Kiểm tra bằng chứng lỗi (${detail}), xác định nguyên nhân gốc trong mã nguồn hoặc môi trường kiểm thử. Không lặp lại nguyên cách làm đã thất bại; chỉ sửa cấu hình phụ thuộc khi manifest chứng minh là cần thiết.`,
+          acceptance: ['Xác định nguyên nhân gốc bằng bằng chứng cụ thể', 'Tạo cách khắc phục khác với lần thử thất bại'],
+        },
+        {
+          title: `Khắc phục và xác minh: ${title}`,
+          goal: 'Áp dụng cách khắc phục đã xác định rồi chạy lại kiểm tra trong đúng môi trường cô lập có đầy đủ dependency. Không báo thành công nếu kiểm tra chưa chạy hoặc còn lỗi.',
+          acceptance: ['Kiểm tra liên quan chạy được trong môi trường mục tiêu', 'Không còn lỗi gốc và không có lỗi hồi quy'],
+        },
+      ]
+    : [
+        {
+          title: `Diagnose root cause: ${title}`,
+          goal: `Inspect the failure evidence (${detail}) and identify whether the root cause is project code, dependency configuration, or the test environment. Do not repeat the failed approach; change dependencies only when the project manifest requires it.`,
+          acceptance: ['Identify the root cause from concrete evidence', 'Choose a recovery approach different from the failed attempt'],
+        },
+        {
+          title: `Apply fix and verify: ${title}`,
+          goal: 'Apply the diagnosed fix and run relevant checks in the isolated target environment with required dependencies available. Do not report success when checks were skipped or still fail.',
+          acceptance: ['Relevant checks run in the target environment', 'The original failure is resolved without regressions'],
+        },
+      ];
+}
 
 export function deterministicEvaluate(task, result) {
   if (!result || typeof result !== 'object') {
@@ -64,7 +96,7 @@ export class PanelEvaluator {
   async evaluate({ mission, task, result, ledger = null, modelSelection = null } = {}) {
     // 1. Machine check FIRST (zero AI calls on clean pass or clear blocker)
     const det = deterministicEvaluate(task, result);
-    if (det.resolved) {
+    if (det.resolved && det.decision !== 'replan') {
       return { ...det, fingerprint: null };
     }
 
@@ -77,11 +109,19 @@ export class PanelEvaluator {
 
     const attemptGate = checkTaskAttemptAllowed(mission, task, fp);
     const cannotRetry = !attemptGate.ok;
+    const replansRemain = Number(mission?.usage?.replans || 0) < Number(mission?.budget?.maxReplans ?? 3);
+    const taskCount = Array.isArray(mission?.tasks) ? mission.tasks.length : 0;
+    const canSplit = taskCount < Number(mission?.budget?.maxTasks ?? 12);
+    const exhaustedReason = `Task retry limit reached (${Number(task?.attempts || 0)}/${Number(mission?.budget?.maxAttemptsPerTask ?? 2)}) and no replan budget remains (${Number(mission?.usage?.replans || 0)}/${Number(mission?.budget?.maxReplans ?? 3)}).`;
+    const taskHint = redactText(String(task?.spec?.hint || '').slice(0, 800));
 
     // 2. Call AI Evaluator (PANEL_EVAL) only on failure/ambiguity
     if (typeof this.aiComplete === 'function') {
       const prompt = [
         'Evaluate why this Builder mission task failed or lacked verification, and choose the best next action.',
+        'For a technical failure, prefer a bounded replan over aborting or asking the user; ask the user only when a real preference or authorization is required.',
+        'Use the supplied logs, failed checks, and task context as evidence. State the most likely root cause in reason, and give Builder a concrete, minimal repair-and-verification procedure in hint. If evidence is insufficient, say what to inspect next instead of guessing.',
+        'Never hide, suppress, or weaken a failing check to make the task appear successful. Preserve the failure evidence and rerun the failing check after the fix.',
         `Mission language: ${mission?.language || 'English'}`,
         cannotRetry
           ? `CONSTRAINT: Retry is FORBIDDEN (${attemptGate.reason}). Choose replan, split_task, ask_user, skip_with_reason, or abort.`
@@ -94,8 +134,8 @@ export class PanelEvaluator {
         'Return ONLY JSON:',
         JSON.stringify({
           decision: 'retry_with_hint',
-          hint: 'Concrete instruction to fix root cause (or empty)',
-          reason: 'Plain-language reason in user language',
+          hint: 'Concrete root-cause repair steps for Builder, including which failed check to rerun',
+          reason: 'Most likely root cause supported by evidence, in the user language',
           question: 'Short question if ask_user',
           options: ['Option A', 'Option B'],
         }, null, 2),
@@ -113,19 +153,32 @@ export class PanelEvaluator {
         if (parsed && VALID_DECISIONS.has(parsed.decision) && parsed.decision !== 'passed') {
           let decision = parsed.decision;
           if (cannotRetry && decision === 'retry_with_hint') {
-            decision = (Number(mission?.usage?.replans || 0) < Number(mission?.budget?.maxReplans ?? 3))
-              ? 'replan'
-              : 'ask_user';
+            decision = replansRemain ? 'replan' : (canSplit ? 'split_task' : 'budget_blocked');
+          }
+          if (cannotRetry && replansRemain && !result?.question
+            && ['abort', 'ask_user', 'skip_with_reason'].includes(decision)) {
+            decision = 'replan';
+          }
+          if (cannotRetry && !replansRemain && !result?.question
+            && ['abort', 'ask_user', 'skip_with_reason'].includes(decision)) {
+            decision = canSplit ? 'split_task' : 'budget_blocked';
           }
           return {
             resolved: true,
             decision,
             source: 'ai_eval',
-            hint: parsed.hint ? redactText(String(parsed.hint).slice(0, 800)) : '',
-            reason: redactText(String(parsed.reason || det.reason).slice(0, 600)),
+            hint: [taskHint, parsed.hint ? redactText(String(parsed.hint).slice(0, 800)) : ''].filter(Boolean).join('\n').slice(0, 1200),
+            reason: decision === 'budget_blocked'
+              ? exhaustedReason
+              : redactText(String(parsed.reason || det.reason).slice(0, 600)),
+            code: decision === 'budget_blocked' ? 'BUDGET_RECOVERY' : undefined,
             question: parsed.question ? redactText(String(parsed.question).slice(0, 400)) : '',
             options: Array.isArray(parsed.options) ? parsed.options.map(String).slice(0, 4) : [],
-            subTasks: Array.isArray(parsed.subTasks) ? parsed.subTasks.slice(0, 3) : null,
+            subTasks: decision === 'split_task'
+              ? (Array.isArray(parsed.subTasks) && parsed.subTasks.length >= 2
+                  ? parsed.subTasks.slice(0, 3)
+                  : alternativeTasks(mission, task, det.reason))
+              : null,
             fingerprint: fp,
             modelUsed: { provider: res?.provider || null, model: res?.model || null },
           };
@@ -137,16 +190,25 @@ export class PanelEvaluator {
 
     // Deterministic fallback when AI evaluator is absent or returned invalid JSON
     const fallbackDecision = cannotRetry
-      ? ((Number(mission?.usage?.replans || 0) < Number(mission?.budget?.maxReplans ?? 3)) ? 'replan' : 'ask_user')
+      ? (replansRemain ? 'replan' : (canSplit ? 'split_task' : 'budget_blocked'))
       : 'retry_with_hint';
+    const fallbackHint = [
+      taskHint,
+      `Observed failure evidence: ${det.reason}`,
+      'Inspect the full error output and the relevant source, dependency manifest, and test/runtime configuration to identify the root cause. Apply the smallest justified fix, then rerun the failing check and related tests. Do not suppress or weaken checks, and do not claim success if verification still fails.',
+    ].filter(Boolean).join('\n').slice(0, 1200);
     return {
       resolved: true,
       decision: fallbackDecision,
       source: 'deterministic_fallback',
-      hint: `Fix reported verification failure: ${det.reason}`,
-      reason: attemptGate.ok ? det.reason : `${det.reason} (${attemptGate.reason})`,
-      question: fallbackDecision === 'ask_user' ? det.reason : '',
-      options: fallbackDecision === 'ask_user' ? ['Retry differently', 'Skip task', 'Abort mission'] : [],
+      hint: fallbackHint,
+      reason: fallbackDecision === 'budget_blocked'
+        ? exhaustedReason
+        : (attemptGate.ok ? det.reason : `${det.reason} (${attemptGate.reason})`),
+      code: fallbackDecision === 'budget_blocked' ? 'BUDGET_RECOVERY' : undefined,
+      question: '',
+      options: [],
+      subTasks: fallbackDecision === 'split_task' ? alternativeTasks(mission, task, det.reason) : null,
       fingerprint: fp,
     };
   }

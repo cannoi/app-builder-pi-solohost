@@ -44,3 +44,9 @@ test('scanner does not block a documentation-only docker.sock warning', async ()
     assert.equal(scan.critical, 0);
   });
 });
+
+test('home dashboard does not request host Docker daemon access', async () => {
+  const dir = path.resolve('projects/home-server-dashboard/source');
+  const scan = await scanProject(dir);
+  assert.equal(scan.findings.some((finding) => finding.class === 'DOCKER_SOCKET'), false);
+});

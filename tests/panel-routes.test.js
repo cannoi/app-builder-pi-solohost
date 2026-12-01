@@ -128,6 +128,23 @@ test('Panel HTTP routes handle models, settings, workspaces, clear confirm gate,
   }).then((r) => r.json());
   assert.equal(intakeRes.ok, true);
 
+  const upload = new FormData();
+  upload.set('projectKey', 'p1');
+  upload.set('uiLocale', 'en');
+  upload.append('files', new Blob(['Add an analytics chart to the dashboard.'], { type: 'text/plain' }), 'requirements.txt');
+  const uploadResponse = await fetch(`${base}/api/panel/intake`, { method: 'POST', body: upload });
+  const uploadResult = await uploadResponse.json();
+  assert.equal(uploadResponse.status, 200, uploadResult.error);
+  assert.equal(uploadResult.intake.files[0].name, 'requirements.txt');
+
+  const malformedUpload = await fetch(`${base}/api/panel/intake`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectKey: 'p1', files: [{ name: 'bad.txt', size: 1, base64: '!' }] }),
+  });
+  assert.equal(malformedUpload.status, 400);
+  assert.match((await malformedUpload.json()).error, /invalid upload format/i);
+
   // Create Mission -> 201, Cross-workspace get -> 403, Missing -> 404
   const created = await fetch(`${base}/api/panel/missions`, {
     method: 'POST',

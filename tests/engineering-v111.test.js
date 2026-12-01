@@ -366,6 +366,29 @@ test('N4: scriptBodyAllowed blocks node -e and external absolute paths; Node --p
   }
 });
 
+test('npm test runs through the Node-resolved npm CLI without a shell shim', async () => {
+  const { execNamed } = await import('../src/engineering/executor/exec.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'npm-cli-path-'));
+  try {
+    await fs.writeFile(path.join(dir, 'package.json'), JSON.stringify({
+      name: 'npm-cli-path-test',
+      version: '1.0.0',
+      scripts: { test: 'node --test' },
+    }));
+    await fs.writeFile(path.join(dir, 'basic.test.js'), [
+      "import test from 'node:test';",
+      "import assert from 'node:assert/strict';",
+      "test('npm CLI starts Node tests', () => assert.equal(1 + 1, 2));",
+    ].join('\n'));
+
+    const result = await execNamed('npm.test', [], { projectRoot: dir, timeoutMs: 15_000 });
+    assert.equal(result.ok, true, result.stderrTail || result.error);
+    assert.match(result.stdoutTail, /pass 1/);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 // ========================================================================= N5
 test('N5: evaluateAcceptanceCriteria maps plan.acceptance_checks deterministically and keeps unknown/unrun checks NOT_TESTED', async () => {
   const { evaluateAcceptanceCriteria } = await import('../src/engineering/validation/acceptance.js');

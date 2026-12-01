@@ -56,11 +56,18 @@ async function exec(bin, args, opts = {}) {
 
 export async function runStaticTests(sourceDir) {
   const checks = [];
-  const need = ['package.json', 'README.md', 'Dockerfile', '.env.example'];
+  const need = ['package.json', 'README.md', 'Dockerfile'];
   for (const n of need) {
     const ok = await exists(path.join(sourceDir, n));
     checks.push({ category: 'UNIT', name: `${n} present`, ok });
   }
+  const hasEnvironmentExample = await exists(path.join(sourceDir, '.env.example'));
+  const hasEnvironmentOptions = await Promise.all(
+    ['config_options.yml', 'solohost/config_options.yml', 'solohost-kit/config_options.yml']
+      .map((rel) => exists(path.join(sourceDir, rel))),
+  );
+  const hasEnvironmentTemplate = hasEnvironmentExample || hasEnvironmentOptions.some(Boolean);
+  checks.push({ category: 'INTEGRATION', name: 'Environment configuration template present', ok: hasEnvironmentTemplate });
   const env = await fs.readFile(path.join(sourceDir, '.env'), 'utf8').catch(() => '');
   checks.push({ category: 'SECURITY', name: 'No committed .env', ok: !env });
   const pkg = await fs.readFile(path.join(sourceDir, 'package.json'), 'utf8').catch(() => '');

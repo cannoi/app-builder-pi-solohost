@@ -32,7 +32,7 @@ function clean(value, max = 300) {
     .slice(0, max);
 }
 
-const DEFAULT_PROTECTED = ['.env', '.git/', 'node_modules/', 'data/', 'Dockerfile (only if the task requires it)', 'docker-compose.yml / config_options.yml (SoloHost contract)'];
+const DEFAULT_PROTECTED = ['.env', '.git/', 'node_modules/', 'data/'];
 
 /**
  * @param {{ sourceDir: string, task?: string, report?: object, runtime?: { logs?: string, error?: string },

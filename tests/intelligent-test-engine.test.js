@@ -10,6 +10,7 @@ import { STATUS, isBlocking, mergeStatuses } from '../src/engineering/validation
 import { canClaimWorking, STATUS_SYMBOL } from '../src/engineering/report.js';
 import { generateProjectTestPlan } from '../src/testing/test-plan-generator.js';
 import { runNodeTests } from '../src/testing/engine.js';
+import { prepareRunCopy } from '../src/engineering/runtime/app-runner.js';
 import { runValidationPipeline } from '../src/engineering/validation/pipeline.js';
 import { runVerifiedRepairLoop } from '../src/engineering/orchestrator/repair-loop.js';
 import { buildEvidence } from '../src/engineering/evidence.js';
@@ -259,6 +260,26 @@ test('mutates cwd safely and fails deliberately', () => {
   assert.ok(Array.isArray(res.failedLocations) && res.failedLocations.length >= 1);
   assert.match(res.failedLocations[0].file, /math\.test\.mjs$/);
   await assert.rejects(() => fs.access(path.join(dir, 'side-effect.txt')));
+});
+
+test('prepareRunCopy exposes installed modules to isolated tests on Windows and POSIX', async () => {
+  const dir = await makeTmp('run-copy-deps-');
+  const dependencyDir = path.join(dir, 'node_modules', 'paf-run-copy-fixture');
+  await fs.mkdir(dependencyDir, { recursive: true });
+  await fs.writeFile(path.join(dependencyDir, 'package.json'), JSON.stringify({
+    name: 'paf-run-copy-fixture',
+    main: 'index.cjs',
+  }));
+  await fs.writeFile(path.join(dependencyDir, 'index.cjs'), "module.exports = 'dependency-resolved';\n");
+
+  const copy = await prepareRunCopy(dir);
+  try {
+    const { createRequire } = await import('node:module');
+    const requireFromCopy = createRequire(path.join(copy.dir, 'probe.cjs'));
+    assert.equal(requireFromCopy('paf-run-copy-fixture'), 'dependency-resolved');
+  } finally {
+    await copy.cleanup();
+  }
 });
 
 test('12. runNodeTests returns timeout result cleanly when a test hangs past timeoutMs', async () => {

@@ -120,6 +120,26 @@ async function renderRemoteAccessCard() {}
     };
   }
 
+  function syncBuilderMission(mission) {
+    if (!mission) return;
+    const projectId = mission.projectId && mission.projectId !== '_general' ? mission.projectId : null;
+    const topSelect = document.getElementById('projectSelect');
+    if (projectId) {
+      const option = topSelect ? Array.from(topSelect.options).find((opt) => opt.value === projectId) : null;
+      if (option && topSelect) topSelect.value = projectId;
+    }
+    try {
+      window.dispatchEvent(new CustomEvent('paf-panel-mission', {
+        detail: {
+          mission,
+          projectId,
+          status: mission.status,
+          tasks: mission.tasks || [],
+        },
+      }));
+    } catch {}
+  }
+
   function executeActions(actions) {
     (actions || []).forEach((a) => {
       if (!a || a.ok === false) return;
@@ -149,6 +169,10 @@ async function renderRemoteAccessCard() {}
     activeMission: null,
     dismissedMissionId: null,
     lastMissionStatus: null,
+    missionActionPending: false,
+    missionActionMissionId: null,
+    missionNotice: '',
+    missionNoticeMissionId: null,
     metrics: null,
     profile: null,
     selectedFiles: [],
@@ -421,6 +445,7 @@ async function renderRemoteAccessCard() {}
       }
       state.lastMissionStatus = newSt;
 
+      syncBuilderMission(state.activeMission);
       renderPlanTab();
       renderMemoryTab();
       await loadModelsForWorkspace();
@@ -433,7 +458,7 @@ async function renderRemoteAccessCard() {}
 
   function manageMissionPolling() {
     const st = state.activeMission?.status;
-    const needsPoll = st === 'running' || st === 'queued';
+    const needsPoll = st === 'running' || st === 'queued' || missionDiagnosisPending(state.activeMission);
     if (needsPoll && !state.pollTimer) {
       state.pollTimer = setInterval(() => {
         refreshCurrentWorkspace(false);
@@ -533,6 +558,19 @@ async function renderRemoteAccessCard() {}
     return t('panel.plan.task.' + status, status);
   }
 
+  function missionDiagnosisPending(mission) {
+    const events = Array.isArray(mission?.events) ? mission.events : [];
+    let pauseIndex = -1;
+    let diagnosisIndex = -1;
+    events.forEach((event, index) => {
+      if (event.kind === 'mission_error_paused') pauseIndex = index;
+      if (event.kind === 'mission_error_diagnosed') diagnosisIndex = index;
+    });
+    if (pauseIndex < 0 || pauseIndex <= diagnosisIndex) return false;
+    const pauseAt = Date.parse(events[pauseIndex].createdAt || '');
+    return Number.isFinite(pauseAt) && Date.now() - pauseAt < 5 * 60 * 1000;
+  }
+
   function renderPlanTab() {
     const emptyEl = document.getElementById('planEmpty');
     const headEl = document.getElementById('planHeader');
@@ -563,9 +601,18 @@ async function renderRemoteAccessCard() {}
 
     if (emptyEl) emptyEl.hidden = true;
     const tasks = m.tasks || [];
+    const diagnosisPending = missionDiagnosisPending(m);
     const doneTasks = tasks.filter((tk) => tk.status === 'passed' || tk.status === 'skipped').length;
     const pct = Number(m.progressPercent || 0);
     const stepsWord = t('panel.files.stepsCount', 'steps');
+    const blockedTask = tasks.find((tk) => tk.status === 'blocked');
+    const retryLimit = Number(m.budget?.maxAttemptsPerTask ?? 2);
+    const replanLimit = Number(m.budget?.maxReplans ?? 3);
+    const taskLimit = Number(m.budget?.maxTasks ?? 12);
+    const noRecoveryCapacity = Boolean(blockedTask)
+      && Number(blockedTask.attempts || 0) >= retryLimit
+      && Number(m.usage?.replans || 0) >= replanLimit
+      && tasks.length >= taskLimit;
 
     if (headEl) {
       headEl.hidden = false;
@@ -580,7 +627,12 @@ async function renderRemoteAccessCard() {}
     }
 
     const nextHighRisk = tasks.find((tk) => tk.risk === 'high' && ['ready', 'pending', 'blocked'].includes(tk.status));
-    const needsRiskConfirm = m.status === 'blocked' && Boolean(nextHighRisk);
+    const needsRiskConfirm = m.status === 'blocked' && Boolean(nextHighRisk) && !noRecoveryCapacity;
+    const blockerEvent = [...(m.events || [])].reverse().find((ev) => ev.kind === 'needs_decision' || ev.kind === 'budget_blocked');
+    const decisionEv = blockerEvent?.kind === 'needs_decision' && !noRecoveryCapacity ? blockerEvent : null;
+    const budgetEv = blockerEvent?.kind === 'budget_blocked'
+      ? blockerEvent
+      : (noRecoveryCapacity ? { message: 'Task attempts, replans, and alternative-task capacity are exhausted.' } : null);
     if (riskEl) {
       riskEl.hidden = !needsRiskConfirm;
       if (needsRiskConfirm) {
@@ -594,26 +646,34 @@ async function renderRemoteAccessCard() {}
 
     if (decisionEl) {
       if (m.status === 'blocked' && !needsRiskConfirm) {
-        const decisionEv = [...(m.events || [])].reverse().find((ev) => ev.kind === 'needs_decision' || ev.kind === 'budget_blocked');
-        const qText = decisionEv?.data?.question || decisionEv?.message || '';
-        const qOpts = Array.isArray(decisionEv?.data?.options) ? decisionEv.data.options : [];
         decisionEl.hidden = false;
-        decisionEl.innerHTML = `
-          <div><strong>⚠ ${escapeHtml(t('panel.plan.decisionTitle', 'Your decision is needed'))}</strong></div>
-          ${qText ? `<div style="margin-top:4px">${escapeHtml(qText)}</div>` : ''}
-          ${qOpts.length ? `<div class="panel-options">${qOpts.slice(0, 4).map((o) => `<button type="button" class="panel-opt-btn" data-dopt="${escapeHtml(o)}">${escapeHtml(o)}</button>`).join('')}</div>` : ''}
-          <div class="plan-decision-row">
-            <input type="text" id="planDecisionInput" placeholder="${escapeHtml(t('panel.plan.decisionPlaceholder', 'Type your answer…'))}">
-            <button type="button" id="planDecisionSendBtn" class="panel-primary-btn">${escapeHtml(t('panel.plan.sendAnswer', 'Send & Continue'))}</button>
-          </div>
-        `;
-        decisionEl.querySelectorAll('[data-dopt]').forEach((b) => {
-          b.addEventListener('click', () => runMissionAction('next', { userAnswer: b.getAttribute('data-dopt') }));
-        });
-        document.getElementById('planDecisionSendBtn')?.addEventListener('click', () => {
-          const ans = (document.getElementById('planDecisionInput')?.value || '').trim();
-          if (ans) runMissionAction('next', { userAnswer: ans });
-        });
+        if (decisionEv) {
+          const qText = decisionEv.data?.question || decisionEv.message || '';
+          const qOpts = Array.isArray(decisionEv.data?.options) ? decisionEv.data.options : [];
+          decisionEl.innerHTML = `
+            <div><strong>⚠ ${escapeHtml(t('panel.plan.decisionTitle', 'Your decision is needed'))}</strong></div>
+            ${qText ? `<div style="margin-top:4px">${escapeHtml(qText)}</div>` : ''}
+            ${qOpts.length ? `<div class="panel-options">${qOpts.slice(0, 4).map((o) => `<button type="button" class="panel-opt-btn" data-dopt="${escapeHtml(o)}">${escapeHtml(o)}</button>`).join('')}</div>` : ''}
+            <div class="plan-decision-row">
+              <input type="text" id="planDecisionInput" placeholder="${escapeHtml(t('panel.plan.decisionPlaceholder', 'Type your answer…'))}">
+              <button type="button" id="planDecisionSendBtn" class="panel-primary-btn">${escapeHtml(t('panel.plan.sendAnswer', 'Send & Continue'))}</button>
+            </div>
+          `;
+          decisionEl.querySelectorAll('[data-dopt]').forEach((b) => {
+            b.addEventListener('click', () => runMissionAction('next', { userAnswer: b.getAttribute('data-dopt') }));
+          });
+          document.getElementById('planDecisionSendBtn')?.addEventListener('click', () => {
+            const ans = (document.getElementById('planDecisionInput')?.value || '').trim();
+            if (ans) runMissionAction('next', { userAnswer: ans });
+          });
+        } else {
+          const reason = budgetEv?.message || [...(m.events || [])].reverse().find((ev) => ev.message)?.message || '';
+          decisionEl.innerHTML = `
+            <div><strong>⚠ ${escapeHtml(t('panel.plan.pausedTitle', 'Plan paused'))}</strong></div>
+            ${reason ? `<div style="margin-top:4px">${escapeHtml(reason)}</div>` : ''}
+            ${budgetEv ? `<div style="margin-top:4px">${escapeHtml(t('panel.plan.budgetHint', 'No answer can bypass this safety limit. Revise the plan or increase its budget.'))}</div>` : ''}
+          `;
+        }
       } else {
         decisionEl.hidden = true;
         decisionEl.innerHTML = '';
@@ -622,14 +682,20 @@ async function renderRemoteAccessCard() {}
 
     if (actEl) {
       actEl.hidden = false;
+      const actionPending = (state.missionActionPending && state.missionActionMissionId === m.id) || diagnosisPending;
       const btns = [];
       if (m.status === 'awaiting_approval' || m.status === 'draft') {
         btns.push(`<button type="button" class="primary" data-mact="approveAuto">${escapeHtml(t('panel.plan.approveAuto', 'Start Auto Run'))}</button>`);
         btns.push(`<button type="button" data-mact="approve">${escapeHtml(t('panel.plan.approve', 'Approve'))}</button>`);
         btns.push(`<button type="button" class="danger" data-mact="cancel">${escapeHtml(t('panel.plan.cancel', 'Stop / Cancel'))}</button>`);
-      } else if (m.status === 'approved' || m.status === 'blocked') {
+      } else if (m.status === 'approved') {
         btns.push(`<button type="button" class="primary" data-mact="next">${escapeHtml(t('panel.plan.runNext', 'Run Next Step'))}</button>`);
         btns.push(`<button type="button" data-mact="resume">${escapeHtml(t('panel.plan.approveAuto', 'Start Auto Run'))}</button>`);
+        btns.push(`<button type="button" class="danger" data-mact="cancel">${escapeHtml(t('panel.plan.cancel', 'Stop / Cancel'))}</button>`);
+      } else if (m.status === 'blocked') {
+        if (!decisionEv && !needsRiskConfirm) {
+          btns.push(`<button type="button" data-mact="newPlan">${escapeHtml(t('panel.plan.newPlanBtn', '+ New Plan'))}</button>`);
+        }
         btns.push(`<button type="button" class="danger" data-mact="cancel">${escapeHtml(t('panel.plan.cancel', 'Stop / Cancel'))}</button>`);
       } else if (m.status === 'running') {
         btns.push(`<button type="button" data-mact="pause">${escapeHtml(t('panel.plan.pause', 'Pause'))}</button>`);
@@ -641,8 +707,12 @@ async function renderRemoteAccessCard() {}
       } else if (['done', 'cancelled', 'failed'].includes(m.status)) {
         btns.push(`<button type="button" class="primary" data-mact="newPlan">${escapeHtml(t('panel.plan.newPlanBtn', '+ New Plan'))}</button>`);
       }
-      actEl.innerHTML = btns.join('');
+      const notice = diagnosisPending
+        ? t('panel.plan.errorDiagnosing', 'AI Panel detected an error and is diagnosing it before continuing.')
+        : state.missionNoticeMissionId === m.id ? state.missionNotice : '';
+      actEl.innerHTML = `${notice ? `<div class="plan-action-notice" role="status" aria-live="polite">${escapeHtml(notice)}</div>` : ''}${btns.join('')}`;
       actEl.querySelectorAll('[data-mact]').forEach((btn) => {
+        btn.disabled = actionPending;
         btn.addEventListener('click', () => {
           const act = btn.getAttribute('data-mact');
           if (act === 'newPlan') {
@@ -655,6 +725,8 @@ async function renderRemoteAccessCard() {}
           else runMissionAction(act);
         });
       });
+      decisionEl?.querySelectorAll('button, input').forEach((control) => { control.disabled = actionPending; });
+      riskEl?.querySelectorAll('button').forEach((control) => { control.disabled = actionPending; });
     }
 
     if (editRow) {
@@ -689,7 +761,10 @@ async function renderRemoteAccessCard() {}
     if (eventsEl) {
       const evs = (m.events || []).slice(-12).reverse();
       eventsEl.innerHTML = evs.length
-        ? evs.map((ev) => `<div class="plan-event-row"><strong>${escapeHtml(ev.kind)}</strong> · ${escapeHtml(ev.message)}</div>`).join('')
+        ? evs.map((ev) => {
+          const guidance = ev.kind === 'mission_error_diagnosed' ? String(ev.data?.builderHint || '') : '';
+          return `<div class="plan-event-row"><strong>${escapeHtml(ev.kind)}</strong> · ${escapeHtml(ev.message)}${guidance ? `<div class="plan-event-guidance"><strong>AI Builder:</strong> ${escapeHtml(guidance)}</div>` : ''}</div>`;
+        }).join('')
         : '';
     }
   }
@@ -730,19 +805,62 @@ async function renderRemoteAccessCard() {}
 
   async function runMissionAction(action, bodyExtra = {}) {
     const m = state.activeMission;
-    if (!m) return;
+    if (!m || state.missionActionPending) return;
+    const projectKey = state.activeProjectKey;
+    state.missionActionPending = true;
+    state.missionActionMissionId = m.id;
+    state.missionNoticeMissionId = m.id;
+    state.missionNotice = action === 'next'
+      ? t('panel.plan.runningNext', 'Starting the next step…')
+      : action === 'resume' || bodyExtra.autoRun
+        ? t('panel.plan.runningMission', 'Mission is running; progress will update automatically.')
+        : t('panel.plan.actionInProgress', 'Updating Mission…');
+    if (action === 'next' || action === 'resume' || bodyExtra.autoRun) {
+      state.activeMission = { ...m, status: 'running' };
+      syncBuilderMission(state.activeMission);
+      manageMissionPolling();
+    }
+    renderPlanTab();
     try {
-      await apiFetch(`/api/panel/missions/${encodeURIComponent(m.id)}/${action}`, {
-        method: 'POST',
-        body: JSON.stringify({ projectKey: state.activeProjectKey, ...bodyExtra }),
-      });
+      let out = null;
+      for (let attempt = 0; attempt < 15; attempt += 1) {
+        out = await apiFetch(`/api/panel/missions/${encodeURIComponent(m.id)}/${action}`, {
+          method: 'POST',
+          body: JSON.stringify({ projectKey, ...bodyExtra }),
+        });
+        if (!out.waiting) break;
+
+        state.missionNotice = `${t('panel.plan.waitingForBuilder', 'Builder is busy; waiting to run this step…')} (${attempt + 1}/15)`;
+        const latest = await apiFetch(`/api/panel/missions/${encodeURIComponent(m.id)}?projectKey=${encodeURIComponent(projectKey)}`);
+        if (latest.mission) {
+          state.activeMission = latest.mission;
+          syncBuilderMission(latest.mission);
+        }
+        renderPlanTab();
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+      if (out?.waiting) throw new Error(t('panel.plan.busyTimeout', 'Builder stayed busy for 30 seconds. The Mission is saved; try again when the current job finishes.'));
+      if (out.mission) {
+        state.activeMission = out.mission;
+        syncBuilderMission(out.mission);
+      }
+      state.missionNotice = state.activeMission?.status === 'running'
+        ? t('panel.plan.runningMission', 'Mission is running; progress will update automatically.')
+        : '';
       await refreshCurrentWorkspace(false);
     } catch (err) {
       if (err.status === 409 && err.body?.needsConfirmation) {
+        state.activeMission = err.body.mission || state.activeMission;
+        syncBuilderMission(state.activeMission);
         await refreshCurrentWorkspace(false);
       } else {
+        state.missionNotice = err.message || t('panel.plan.actionFailed', 'Could not update Mission status.');
         appendMsg('ai', escapeHtml(err.message));
       }
+    } finally {
+      state.missionActionPending = false;
+      state.missionActionMissionId = null;
+      renderPlanTab();
     }
   }
 
@@ -801,19 +919,6 @@ async function renderRemoteAccessCard() {}
     });
   }
 
-  function fileToBase64(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const res = String(reader.result || '');
-        const idx = res.indexOf(',');
-        resolve(idx >= 0 ? res.slice(idx + 1) : res);
-      };
-      reader.onerror = () => reject(reader.error || new Error('File read error'));
-      reader.readAsDataURL(file);
-    });
-  }
-
   async function runIntakeAnalysis(answers = null) {
     const statusEl = document.getElementById('panelIntakeStatus');
     const outEl = document.getElementById('panelIntakeOutput');
@@ -827,19 +932,15 @@ async function renderRemoteAccessCard() {}
     if (analyzeBtn) analyzeBtn.disabled = true;
     if (statusEl) statusEl.textContent = t('panel.files.analyzing', 'Reading & creating clear summary…');
     try {
-      const encoded = [];
-      for (const f of state.selectedFiles) {
-        encoded.push({ name: f.name, mime: f.type, size: f.size, base64: await fileToBase64(f) });
-      }
+      const form = new FormData();
+      form.append('projectKey', state.activeProjectKey);
+      form.append('text', text);
+      form.append('uiLocale', currentLocale());
+      if (answers && Object.keys(answers).length) form.append('answers', JSON.stringify(answers));
+      for (const file of state.selectedFiles) form.append('files', file, file.name);
       const res = await apiFetch('/api/panel/intake', {
         method: 'POST',
-        body: JSON.stringify({
-          projectKey: state.activeProjectKey,
-          text,
-          files: encoded,
-          uiLocale: currentLocale(),
-          ...(answers && Object.keys(answers).length ? { answers } : {}),
-        }),
+        body: form,
       });
       state.lastIntake = res.intake;
       if (!answers) state.intakeAnswers = {};
@@ -850,7 +951,7 @@ async function renderRemoteAccessCard() {}
       }
       renderIntakeOutput();
     } catch (err) {
-      if (statusEl) statusEl.textContent = err.message;
+      if (statusEl) statusEl.textContent = err.message || t('panel.files.analysisFailed', 'Could not analyze the upload. Please try again.');
       if (outEl) outEl.innerHTML = '';
     } finally {
       if (analyzeBtn) analyzeBtn.disabled = false;
@@ -1113,6 +1214,7 @@ async function renderRemoteAccessCard() {}
       if (out.mission) {
         state.dismissedMissionId = null;
         state.activeMission = out.mission;
+        syncBuilderMission(out.mission);
         renderPlanTab();
       }
       refreshWorkspacesList();

@@ -103,3 +103,66 @@ test('PanelService caps runaway tool loops at maxToolCalls', async () => {
   assert.equal(calls, 3); // initial call + 2 bounded tool iterations
   assert.equal(res.body.toolTrace.length, 2);
 });
+
+test('PanelService turns acceptance of an AI proposal into a Builder mission using the conversation context', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'paf-panel-accepted-plan-'));
+  const db = openDb(dir);
+  t.after(async () => {
+    db.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  const proposal = 'Tôi đề xuất phương án: cải thiện giao diện báo cáo hiện tại, giữ nguyên API và bổ sung kiểm thử.';
+  let chatCalls = 0;
+  let planningPrompt = '';
+  const ai = {
+    status: () => ({ configured: true, primary: 'gemini', hub: { connections: [] } }),
+    async complete({ task, prompt }) {
+      if (task === 'PANEL_CHAT') {
+        chatCalls += 1;
+        return { text: proposal, provider: 'gemini', model: 'test-model' };
+      }
+      assert.equal(task, 'PANEL_PLANNING');
+      planningPrompt = prompt;
+      return {
+        json: {
+          title: 'Nâng cấp trang báo cáo',
+          tasks: [{
+            id: 'reports-ui',
+            title: 'Cải thiện giao diện báo cáo',
+            goal: 'Improve the existing reports UI while preserving its API.',
+            scope: { allowedPaths: ['public/**'], forbiddenPaths: [] },
+            dependsOn: [],
+            acceptance: ['Reports UI renders correctly'],
+            risk: 'low',
+          }],
+        },
+        provider: 'gemini',
+        model: 'test-model',
+      };
+    },
+  };
+  const svc = new PanelService({ cfg: { dataDir: dir }, db, ai });
+
+  const first = await svc.handleChat({
+    projectKey: 'reports-project',
+    message: 'Tôi muốn nâng cấp trang báo cáo hiện tại.',
+    uiLocale: 'vi',
+  });
+  assert.equal(first.status, 200);
+  assert.equal(chatCalls, 1);
+
+  const accepted = await svc.handleChat({
+    projectKey: 'reports-project',
+    message: 'Đồng ý, triển khai theo phương án này.',
+    uiLocale: 'vi',
+  });
+  assert.equal(accepted.status, 200);
+  assert.ok(accepted.body.mission);
+  assert.equal(accepted.body.mission.projectId, 'reports-project');
+  assert.match(accepted.body.mission.goal, /trang báo cáo/);
+  assert.ok(accepted.body.mission.tasks.some((task) => task.spec?.kind === 'verify'));
+  assert.match(accepted.body.reply, /chuyển phương án bạn chấp nhận thành Plan/i);
+  assert.match(planningPrompt, /giữ nguyên API/);
+  assert.equal(chatCalls, 1);
+});
