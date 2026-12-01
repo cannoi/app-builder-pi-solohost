@@ -18,6 +18,7 @@ import { createPreviewHandler, createPreviewUpgradeHandler } from './preview.js'
 import { gcDocker, reapIdlePreviews } from './docker/cleanup.js';
 import { mountUniversalModules } from './universal/mount-universal.js';
 import { createEngineeringToolkit } from './engineering/index.js';
+import { PanelService } from './panel/service.js';
 
 const cfg = loadConfig();
 const log = createLogger(cfg.logLevel);
@@ -72,9 +73,13 @@ const ctx = { cfg, db, log, ai, projects, snapshots, jobs, github, releases, run
 // v1.11.0: create the Engineering Toolkit with db BEFORE the pipeline so Settings + flag precedence work live.
 const engineering = createEngineeringToolkit({ cfg, db, log });
 ctx.engineering = engineering;
+const panel = new PanelService({ cfg, db, ai, projects, jobs, log });
+ctx.panel = panel;
 registerPipeline(ctx);
 const resumed = jobs.resumeInterrupted();
 if (resumed) log.warn('Marked interrupted jobs as failed', { count: resumed });
+const pausedMissions = panel.recoverOnStartup();
+if (pausedMissions) log.warn('Paused interrupted Panel missions after restart', { count: pausedMissions });
 
 gcDocker({ cfg, log }).catch((err) => log.warn('startup preview cleanup skipped', { error: String(err.message || err) }));
 const idleMs = Number(process.env.PREVIEW_IDLE_MS || 15 * 60 * 1000);
@@ -84,7 +89,7 @@ setInterval(() => {
 
 const app = createApp();
 registerRoutes(app, ctx);
-mountUniversalModules(app, { cfg, log, builderAI: ai });
+mountUniversalModules(app, { cfg, log, builderAI: ai, panel });
 
 const publicDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../public');
 const server = listen(app, {

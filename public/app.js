@@ -82,154 +82,212 @@ function fallbackCopy(label, v) {
 function renderFieldChoiceCard(projectId) {
   if (!projectId) return;
   document.querySelectorAll('.msg.ai.fieldChoiceCard').forEach((el) => el.remove());
+  const isVi = uiLocale().toLowerCase().startsWith('vi');
   const box = document.createElement('div');
   box.className = 'msg ai fieldChoiceCard';
-  box.innerHTML = `<div style="font-weight:700">${esc(uiT('solohost.fields.title', 'Choose SoloHost install fields'))}</div>`
-    + `<div class="small">${esc(uiT('solohost.fields.subtitle', 'Choose what SoloHost asks when starting this app (or hardcode defaults so users skip setup):'))}</div>`
+  box.innerHTML = `<div class="shFieldHead">`
+    + `<div style="font-weight:700;font-size:.96rem">${esc(isVi ? '⚙️ Chọn các trường cấu hình SoloHost trước khi tạo 2 file' : uiT('solohost.fields.title', 'Choose SoloHost install fields'))}</div>`
+    + `<div class="small">${esc(isVi ? 'Chọn cách xử lý từng biến môi trường cho docker-compose.yml & config_options.yml. Bạn có thể cấu hình 1 lần (ẩn khi bật app), dùng mặc định (ẩn), hoặc khai báo mỗi lần khởi chạy.' : uiT('solohost.fields.subtitle', 'Choose what SoloHost asks when starting this app (or fix/hide defaults):'))}</div>`
+    + `</div>`
     + '<div class="actionCard fieldModeRow" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">'
-    + `<button type="button" class="primary" data-field-mode="defaults">${esc(uiT('solohost.fields.defaults', 'All defaults (no prompts)'))}</button>`
-    + `<button type="button" data-field-mode="auth">${esc(uiT('solohost.fields.auth', 'Login password only'))}</button>`
-    + `<button type="button" data-field-mode="full">${esc(uiT('solohost.fields.full', 'Full form'))}</button>`
-    + `<button type="button" data-field-mode="custom">${esc(uiT('solohost.fields.custom', 'Custom fields…'))}</button>`
+    + `<button type="button" data-field-preset="defaults">${esc(isVi ? '✨ Dùng mặc định hết (ẩn tất cả)' : uiT('solohost.fields.defaults', 'All defaults (hide all)'))}</button>`
+    + `<button type="button" data-field-preset="auth">${esc(isVi ? '🔐 Chỉ hiện mật khẩu đăng nhập' : uiT('solohost.fields.auth', 'Login password only'))}</button>`
+    + `<button type="button" data-field-preset="full">${esc(isVi ? '📋 Hiện tất cả khi bật app' : uiT('solohost.fields.full', 'Ask all on launch'))}</button>`
     + '</div>'
-    + '<div class="customFieldEditor" hidden style="margin-top:10px"></div>'
-    + '<div class="small fieldSummary" style="margin-top:6px;opacity:.8"></div>';
+    + '<div class="customFieldEditor" style="margin-top:10px"></div>'
+    + '<div class="small fieldSummary" style="margin-top:8px;opacity:.85"></div>';
+
   const editor = box.querySelector('.customFieldEditor');
   const summary = box.querySelector('.fieldSummary');
-  const customState = { fields: {}, fixedValues: {} };
+  const customState = { fields: {}, fixedValues: {}, items: [] };
 
   async function saveMode(mode, fields, fixedValues) {
     await api(`/api/projects/${projectId}/solohost/fields`, {
       method: 'POST',
       body: JSON.stringify({ mode, fields: fields || {}, fixedValues: fixedValues || {} }),
     });
-    const msg = uiT('solohost.fields.saved', 'Saved install fields ({mode}). Generating docker-compose.yml & config_options.yml…').replace('{mode}', mode);
+    const msg = isVi
+      ? `✓ Đã lưu cấu hình trường SoloHost (${mode}). Đang tạo docker-compose.yml & config_options.yml…`
+      : uiT('solohost.fields.saved', 'Saved install fields ({mode}). Generating docker-compose.yml & config_options.yml…').replace('{mode}', mode);
     add('system', msg);
     box.remove();
-    // Automatically continue generating docker-compose.yml & config_options.yml after GHCR verification
-    quick('publish', { approved: true, confirm: true, push: true, verifyImage: true });
+    quick('publish', { approved: true, confirm: true, push: true, verifyImage: true, interactiveFields: true });
   }
 
   function updateSummary() {
-    const n = Object.values(customState.fields).filter((v) => v === 'keep').length;
-    summary.textContent = uiT('solohost.fields.summary', 'SoloHost startup form will ask {n} field(s). Fixed fields are hardcoded in docker-compose.yml.').replace('{n}', String(n));
+    const vals = Object.values(customState.fields);
+    const keepCount = vals.filter((v) => v === 'keep').length;
+    const fixedCount = vals.filter((v) => v === 'fixed').length;
+    const omitCount = vals.filter((v) => v === 'omit').length;
+    summary.textContent = isVi
+      ? `Tóm tắt: ${keepCount} trường hỏi khi khởi chạy · ${fixedCount} trường cấu hình sẵn (ẩn) · ${omitCount} trường dùng mặc định (ẩn).`
+      : `Summary: ${keepCount} asked on launch · ${fixedCount} fixed once (hidden) · ${omitCount} default (hidden).`;
   }
 
-  async function openCustomEditor() {
-    editor.hidden = false;
-    editor.textContent = uiT('solohost.fields.loading', 'Loading app fields…');
+  function renderRows() {
+    const inv = customState.items;
+    const groups = isVi
+      ? { auth: '🔐 Đăng nhập & Bảo mật', credential: '🔑 API Key & Token', feature: '🧩 Tính năng & Kết nối', tuning: '⚙️ Thông số & Hiệu năng' }
+      : { auth: '🔐 Login & Access', credential: '🔑 API keys & Tokens', feature: '🧩 Features & URLs', tuning: '⚙️ Tuning & Limits' };
+    const by = {};
+    for (const item of inv) {
+      const g = groups[item.class] || (isVi ? 'Khác' : 'Other');
+      (by[g] = by[g] || []).push(item);
+    }
+    editor.innerHTML = '';
+    if (!inv.length) {
+      const empty = document.createElement('div');
+      empty.className = 'small';
+      empty.textContent = isVi
+        ? 'Ứng dụng không cần khai báo biến môi trường ngoài. Nhấn nút bên dưới để tạo bộ 2 file SoloHost tối ưu ngay.'
+        : 'No configurable environment variables detected. Click below to create clean SoloHost files with zero prompts.';
+      editor.appendChild(empty);
+    }
+    for (const [g, items] of Object.entries(by)) {
+      const h = document.createElement('div');
+      h.className = 'shGroupTitle';
+      h.textContent = g;
+      editor.appendChild(h);
+
+      for (const item of items) {
+        const card = document.createElement('div');
+        card.className = 'shFieldCard';
+        card.dataset.varName = item.name;
+
+        const top = document.createElement('div');
+        top.className = 'shFieldTop';
+        const code = document.createElement('code');
+        code.className = 'shFieldName';
+        code.textContent = item.name;
+        const badge = document.createElement('span');
+        badge.className = 'shFieldBadge';
+        badge.textContent = item.secret
+          ? (isVi ? 'Bí mật' : 'Secret')
+          : (item.defaultValue != null && item.defaultValue !== '' ? `${isVi ? 'Mặc định' : 'Default'}: ${item.defaultValue}` : (isVi ? 'Tùy chọn' : 'Optional'));
+        top.append(code, badge);
+        card.appendChild(top);
+
+        const whatText = (isVi ? item.what?.vi : item.what?.en) || item.description || '';
+        const needText = (isVi ? item.expectedValue?.vi : item.expectedValue?.en) || '';
+        const explain = document.createElement('div');
+        explain.className = 'shFieldExplain';
+        explain.innerHTML = `<div><strong>${esc(isVi ? 'Là gì:' : 'What it is:')}</strong> ${esc(whatText)}</div>`
+          + (needText ? `<div><strong>${esc(isVi ? 'Cần giá trị gì:' : 'Expected value:')}</strong> ${esc(needText)}</div>` : '');
+        card.appendChild(explain);
+
+        let fixedInput = null;
+        if (!item.secret) {
+          fixedInput = document.createElement('input');
+          fixedInput.type = 'text';
+          fixedInput.className = 'fixedValInput';
+          fixedInput.placeholder = isVi
+            ? `Nhập giá trị cố định (ví dụ: ${item.example || item.defaultValue || 'default'})`
+            : `Fixed value (e.g. ${item.example || item.defaultValue || 'default'})`;
+          fixedInput.value = customState.fixedValues[item.name] ?? '';
+          fixedInput.hidden = customState.fields[item.name] !== 'fixed';
+          fixedInput.oninput = () => { customState.fixedValues[item.name] = fixedInput.value; };
+        }
+
+        const optRow = document.createElement('div');
+        optRow.className = 'shChoiceRow';
+        const choices = [
+          { id: 'fixed', label: isVi ? '📌 Cấu hình 1 lần & ẩn' : '📌 Configure once & hide' },
+          { id: 'omit', label: isVi ? '🙈 Dùng mặc định & ẩn' : '🙈 Use default & hide' },
+          { id: 'keep', label: isVi ? '📝 Khai báo khi bật app' : '📝 Ask on app start' },
+        ];
+        for (const opt of choices) {
+          if (opt.id === 'fixed' && item.secret) continue;
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'shChoiceBtn' + (customState.fields[item.name] === opt.id ? ' primary' : '');
+          b.dataset.treatment = opt.id;
+          b.textContent = opt.label;
+          b.onclick = () => {
+            customState.fields[item.name] = opt.id;
+            optRow.querySelectorAll('button').forEach((x) => x.classList.remove('primary'));
+            b.classList.add('primary');
+            if (fixedInput) fixedInput.hidden = opt.id !== 'fixed';
+            updateSummary();
+          };
+          optRow.appendChild(b);
+        }
+        card.appendChild(optRow);
+        if (fixedInput) card.appendChild(fixedInput);
+        if (item.secret) {
+          const secNote = document.createElement('div');
+          secNote.className = 'small';
+          secNote.style.marginTop = '4px';
+          secNote.textContent = isVi
+            ? '🔒 Biến bí mật không ghi plaintext vào config_options.yml (chọn Khai báo khi bật hoặc Ẩn dùng mặc định).'
+            : '🔒 Secrets are never hardcoded in config_options.yml (choose Ask on launch or Hide with default).';
+          card.appendChild(secNote);
+        }
+        editor.appendChild(card);
+      }
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'actionCard';
+    actions.style.marginTop = '10px';
+    const save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'primary';
+    save.textContent = isVi ? '💾 Lưu & tạo 2 file SoloHost' : uiT('solohost.fields.saveCustom', 'Save & build 2 SoloHost files');
+    save.onclick = async () => {
+      const cleanFixed = {};
+      for (const [k, v] of Object.entries(customState.fixedValues || {})) {
+        if (customState.fields[k] === 'fixed' && String(v).trim() !== '') {
+          cleanFixed[k] = String(v).trim();
+        }
+      }
+      save.disabled = true;
+      try {
+        await saveMode('custom', customState.fields, cleanFixed);
+      } catch (e) {
+        save.disabled = false;
+        add('system', e.message || 'Could not save field choices.');
+      }
+    };
+    actions.appendChild(save);
+    editor.appendChild(actions);
+    updateSummary();
+  }
+
+  async function loadFields() {
+    editor.textContent = isVi ? 'Đang quét các biến cấu hình của ứng dụng…' : uiT('solohost.fields.loading', 'Loading app fields…');
     try {
       const data = await api(`/api/projects/${projectId}/solohost/fields`);
       const inv = (data.inventory || []).filter((i) => i.class !== 'internal');
-      const groups = { auth: 'Login', credential: 'API keys', feature: 'Features', tuning: 'Tuning' };
-      const by = {};
+      customState.items = inv;
       const existingFixed = data.policy?.fixedValues || {};
       for (const item of inv) {
-        const g = groups[item.class] || 'Other';
-        (by[g] = by[g] || []).push(item);
         customState.fields[item.name] = data.policy?.fields?.[item.name]
-          || data.suggestions?.custom?.fields?.[item.name]
-          || (item.class === 'tuning' ? 'fixed' : 'keep');
+          || (item.class === 'auth' ? 'keep' : (item.defaultValue != null ? 'omit' : data.suggestions?.custom?.fields?.[item.name] || 'keep'));
         if (!item.secret) {
           if (existingFixed[item.name] !== undefined) customState.fixedValues[item.name] = String(existingFixed[item.name]);
           else if (item.defaultValue != null) customState.fixedValues[item.name] = String(item.defaultValue);
         }
       }
-      editor.innerHTML = '';
-      if (!inv.length) {
-        const empty = document.createElement('div');
-        empty.className = 'small';
-        empty.textContent = 'No configurable environment fields detected. Saving will create clean SoloHost defaults.';
-        editor.appendChild(empty);
-      }
-      for (const [g, items] of Object.entries(by)) {
-        const h = document.createElement('div');
-        h.style.fontWeight = '600';
-        h.style.marginTop = '8px';
-        h.textContent = g;
-        editor.appendChild(h);
-        for (const item of items) {
-          const row = document.createElement('div');
-          row.className = 'customFieldRow';
-          const lab = document.createElement('span');
-          lab.className = 'small';
-          lab.style.minWidth = '130px';
-          lab.textContent = item.name + (item.defaultValue != null ? ` (=${item.defaultValue})` : '');
-          row.appendChild(lab);
-
-          let fixedInput = null;
-          if (!item.secret) {
-            fixedInput = document.createElement('input');
-            fixedInput.type = 'text';
-            fixedInput.className = 'fixedValInput';
-            fixedInput.placeholder = uiT('solohost.fields.fixedPlaceholder', 'Fixed value (blank = default)');
-            fixedInput.value = customState.fixedValues[item.name] ?? '';
-            fixedInput.hidden = customState.fields[item.name] !== 'fixed';
-            fixedInput.oninput = () => {
-              customState.fixedValues[item.name] = fixedInput.value;
-            };
+      box.querySelectorAll('[data-field-preset]').forEach((btn) => {
+        btn.onclick = () => {
+          const preset = btn.dataset.fieldPreset;
+          const sug = data.suggestions?.[preset]?.fields || {};
+          for (const item of customState.items) {
+            let next = sug[item.name] || (preset === 'full' ? 'keep' : preset === 'defaults' ? 'omit' : (item.class === 'auth' ? 'keep' : 'omit'));
+            if (item.secret && next === 'fixed') next = 'keep';
+            customState.fields[item.name] = next;
           }
-
-          for (const opt of ['keep', 'fixed', 'omit']) {
-            if (opt === 'fixed' && item.secret) continue;
-            const b = document.createElement('button');
-            b.type = 'button';
-            b.textContent = opt === 'keep'
-              ? uiT('solohost.fields.keep', 'Ask on start')
-              : opt === 'fixed'
-                ? uiT('solohost.fields.fixed', 'Fixed value')
-                : uiT('solohost.fields.omit', 'Skip / hide');
-            b.dataset.treatment = opt;
-            if (customState.fields[item.name] === opt) b.className = 'primary';
-            b.onclick = () => {
-              customState.fields[item.name] = opt;
-              row.querySelectorAll('button').forEach((x) => { x.className = ''; });
-              b.className = 'primary';
-              if (fixedInput) fixedInput.hidden = opt !== 'fixed';
-              updateSummary();
-            };
-            row.appendChild(b);
-          }
-          if (fixedInput) row.appendChild(fixedInput);
-          editor.appendChild(row);
-        }
-      }
-      const save = document.createElement('button');
-      save.type = 'button';
-      save.className = 'primary';
-      save.style.marginTop = '10px';
-      save.textContent = uiT('solohost.fields.saveCustom', 'Save & build 2 SoloHost files');
-      save.onclick = () => {
-        const cleanFixed = {};
-        for (const [k, v] of Object.entries(customState.fixedValues || {})) {
-          if (customState.fields[k] === 'fixed' && String(v).trim() !== '') {
-            cleanFixed[k] = String(v).trim();
-          }
-        }
-        return saveMode('custom', customState.fields, cleanFixed);
-      };
-      editor.appendChild(save);
-      updateSummary();
+          renderRows();
+        };
+      });
+      renderRows();
     } catch (e) {
       editor.textContent = e.message || uiT('solohost.fields.loadError', 'Could not load fields');
     }
   }
 
-  box.querySelectorAll('[data-field-mode]').forEach((btn) => {
-    btn.onclick = async () => {
-      const mode = btn.dataset.fieldMode;
-      if (mode === 'custom') {
-        openCustomEditor();
-        return;
-      }
-      try {
-        await saveMode(mode, {}, {});
-      } catch (e) {
-        add('system', e.message || 'Could not save field choice');
-      }
-    };
-  });
   $('chat').appendChild(box);
+  loadFields();
   if (chatNearBottom()) $('chat').scrollTop = $('chat').scrollHeight;
 }
 
@@ -911,6 +969,126 @@ async function startSandboxDemo() {
   } catch (e) { handleJobActionError(e); }
 }
 
+function renderImportDiffCard(diffData) {
+  const d = diffData?.diff || diffData || {};
+  const s = diffData?.summary || d.summary || {};
+  const isVi = uiLocale().toLowerCase().startsWith('vi');
+  const added = Array.isArray(d.added) ? d.added : [];
+  const removed = Array.isArray(d.removed) ? d.removed : [];
+  const modified = Array.isArray(d.modified) ? d.modified : [];
+  const unchanged = Number(s.unchanged ?? d.unchangedCount ?? 0);
+
+  document.querySelectorAll('.msg.system.importDiffCard').forEach((el) => el.remove());
+  const box = document.createElement('div');
+  box.className = 'msg system importDiffCard';
+
+  const head = document.createElement('div');
+  head.className = 'idiff-head';
+  head.innerHTML = `<div class="idiff-title">📋 ${esc(isVi ? 'So sánh thay đổi từ ZIP import' : 'ZIP Import Comparison')}${d.filename ? ` · <span>${esc(d.filename)}</span>` : ''}</div>`
+    + `<div class="idiff-badges">`
+    + `<span class="idiff-badge idiff-add">+ ${added.length} ${esc(isVi ? 'Thêm' : 'Added')}</span>`
+    + `<span class="idiff-badge idiff-del">- ${removed.length} ${esc(isVi ? 'Xóa' : 'Removed')}</span>`
+    + `<span class="idiff-badge idiff-mod">~ ${modified.length} ${esc(isVi ? 'Sửa' : 'Modified')}</span>`
+    + `<span class="idiff-badge idiff-eq">= ${unchanged} ${esc(isVi ? 'Giữ nguyên' : 'Unchanged')}</span>`
+    + `</div>`;
+  box.appendChild(head);
+
+  const controls = document.createElement('div');
+  controls.className = 'idiff-controls';
+  const tabsWrap = document.createElement('div');
+  tabsWrap.className = 'idiff-tabs';
+  let activeTab = 'all';
+  let query = '';
+  const tabDefs = [
+    ['all', `${isVi ? 'Tất cả' : 'All'} (${added.length + removed.length + modified.length})`],
+    ['added', `+ ${isVi ? 'Thêm' : 'Added'} (${added.length})`],
+    ['removed', `- ${isVi ? 'Xóa' : 'Removed'} (${removed.length})`],
+    ['modified', `~ ${isVi ? 'Sửa' : 'Modified'} (${modified.length})`],
+  ];
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.className = 'idiff-search';
+  search.placeholder = isVi ? 'Lọc theo đường dẫn file…' : 'Filter by file path…';
+  search.oninput = () => { query = search.value.trim().toLowerCase(); renderList(); };
+
+  const list = document.createElement('div');
+  list.className = 'idiff-list';
+
+  function fmtSize(n) {
+    const b = Number(n || 0);
+    return b < 1024 ? `${b} B` : `${(b / 1024).toFixed(1)} KB`;
+  }
+
+  function renderList() {
+    list.innerHTML = '';
+    const rows = [];
+    if (activeTab === 'all' || activeTab === 'modified') {
+      for (const x of modified) rows.push({ kind: 'mod', mark: '~', path: x.path || x, meta: `${fmtSize(x.beforeSize)} → ${fmtSize(x.afterSize)}${x.addedLines != null ? ` (+${x.addedLines}/-${x.removedLines} lines)` : ''}`, snippet: x.snippet || '' });
+    }
+    if (activeTab === 'all' || activeTab === 'added') {
+      for (const x of added) rows.push({ kind: 'add', mark: '+', path: x.path || x, meta: fmtSize(x.size), snippet: '' });
+    }
+    if (activeTab === 'all' || activeTab === 'removed') {
+      for (const x of removed) rows.push({ kind: 'del', mark: '-', path: x.path || x, meta: fmtSize(x.size), snippet: '' });
+    }
+    const filtered = query ? rows.filter((r) => String(r.path).toLowerCase().includes(query)) : rows;
+    if (!filtered.length) {
+      const empty = document.createElement('div');
+      empty.className = 'small';
+      empty.textContent = isVi ? 'Không có file thay đổi trong mục này.' : 'No changed files in this category.';
+      list.appendChild(empty);
+      return;
+    }
+    for (const r of filtered) {
+      const row = document.createElement('div');
+      row.className = `idiff-row idiff-${r.kind}`;
+      const main = document.createElement('div');
+      main.className = 'idiff-row-main';
+      const mark = document.createElement('span');
+      mark.className = 'idiff-mark';
+      mark.textContent = r.mark;
+      const pEl = document.createElement('span');
+      pEl.className = 'idiff-path';
+      pEl.textContent = r.path;
+      const mEl = document.createElement('span');
+      mEl.className = 'idiff-meta';
+      mEl.textContent = r.meta;
+      main.append(mark, pEl, mEl);
+      row.appendChild(main);
+      if (r.snippet) {
+        const snip = document.createElement('pre');
+        snip.className = 'idiff-snippet';
+        snip.textContent = r.snippet;
+        row.appendChild(snip);
+      }
+      list.appendChild(row);
+    }
+  }
+
+  for (const [id, label] of tabDefs) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'idiff-tab' + (id === activeTab ? ' on' : '');
+    btn.textContent = label;
+    btn.onclick = () => {
+      activeTab = id;
+      tabsWrap.querySelectorAll('.idiff-tab').forEach((b) => b.classList.remove('on'));
+      btn.classList.add('on');
+      renderList();
+    };
+    tabsWrap.appendChild(btn);
+  }
+  controls.append(tabsWrap, search);
+  box.append(controls, list);
+  renderList();
+
+  const chat = $('chat');
+  if (chat) {
+    chat.appendChild(box);
+    if (chatNearBottom()) chat.scrollTop = chat.scrollHeight;
+  }
+}
+
 function offerImportCompareActions() {
   try {
     const row = document.createElement('div');
@@ -918,9 +1096,9 @@ function offerImportCompareActions() {
     row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;';
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.textContent = (state.locale || localStorage.getItem('paf-locale') || 'en').toLowerCase().startsWith('vi')
-      ? '📋 So sánh thay đổi import'
-      : '📋 Compare import changes';
+    btn.textContent = uiLocale().toLowerCase().startsWith('vi')
+      ? '📋 Xem lại bảng so sánh ZIP import'
+      : '📋 Show full ZIP import comparison';
     btn.onclick = () => showImportDiff();
     row.appendChild(btn);
     const host = document.getElementById('chat') || document.getElementById('messages') || document.body;
@@ -929,20 +1107,12 @@ function offerImportCompareActions() {
 }
 
 async function showImportDiff() {
-
   if (!state.projectId) return add('system', uiT('msg.needProject', 'Create or open a project first.'));
   try {
-    const locale = (state.locale || localStorage.getItem('paf-locale') || 'en').toLowerCase().startsWith('vi') ? 'vi' : 'en';
+    const locale = uiLocale().toLowerCase().startsWith('vi') ? 'vi' : 'en';
     const data = await api(`/api/projects/${state.projectId}/import-diff?locale=${locale}`);
     if (!data?.ok) throw new Error(data?.error || 'No comparison');
-    add('system', data.brief || JSON.stringify(data.summary || {}));
-    const s = data.summary || data.diff?.summary || {};
-    const detail = [];
-    const d = data.diff || {};
-    if (d.added?.length) detail.push(('+ ' + d.added.slice(0, 20).map((x) => x.path || x).join('\n+ ')));
-    if (d.removed?.length) detail.push(('- ' + d.removed.slice(0, 20).map((x) => x.path || x).join('\n- ')));
-    if (d.modified?.length) detail.push(('~ ' + d.modified.slice(0, 20).map((x) => x.path || x).join('\n~ ')));
-    if (detail.length) add('system', detail.join('\n\n'));
+    renderImportDiffCard(data);
   } catch (err) {
     add('system', String(err.message || err));
   }
@@ -992,6 +1162,7 @@ async function quick(action, extraPayload = {}) {
         confirm: true,
         push: true,
         uiLocale: uiLocale(),
+        interactiveFields: true,
         forcePublish: checkOnly ? false : true,
         existingAction: extraPayload.existingAction || (checkOnly ? undefined : 'overwrite'),
         ...extraPayload,
@@ -1120,11 +1291,10 @@ async function watch(jobId, { preserveEvents = false, resetFailures = true } = {
         await openProject(result.projectId, false);
       }
       if (job.status === 'done' && (job.type === 'import_app' || job.result?.importDiff || job.result?.compareAvailable)) {
-        const s = job.result?.importDiff?.summary;
-        if (s) {
-          add('system', (state.locale || '').toString().toLowerCase().startsWith('vi')
-            ? `Import xong — Thêm ${s.added || 0}, mất ${s.removed || 0}, sửa ${s.modified || 0} file so với bản trước.`
-            : `Import complete — Added ${s.added || 0}, removed ${s.removed || 0}, modified ${s.modified || 0} file(s) vs previous working tree.`);
+        if (job.result?.importDiff) {
+          renderImportDiffCard({ diff: job.result.importDiff, summary: job.result.importDiff.summary });
+        } else if (state.projectId) {
+          showImportDiff().catch(() => {});
         }
         offerImportCompareActions();
       }
@@ -1469,7 +1639,7 @@ function renderRepoChoices(choices) {
     const b = document.createElement('button'); b.textContent = choice.label; b.onclick = async () => {
       if (state.busy) return; setBusy(true, 'Publishing…');
       try {
-        const body = { approved: true, confirm: true, push: true, existingAction: choice.action, repoName: choice.repoName };
+        const body = { approved: true, confirm: true, push: true, interactiveFields: true, existingAction: choice.action, repoName: choice.repoName };
         const r = await api(`/api/projects/${state.projectId}/release`, { method: 'POST', body: JSON.stringify(body) });
         watch(r.jobId);
       } catch (e) { handleJobActionError(e); }

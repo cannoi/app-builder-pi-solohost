@@ -22,9 +22,11 @@ import { createBugFixPlan } from '../agent/orchestrator.js';
 import { detectUserLanguage, resolveEffectiveLanguage, languageInstructionFor } from '../ai/language.js';
 import { PROVIDER_CATALOG } from '../ai/hub/catalog.js';
 import { buildVerificationSummary } from '../jobs/verification.js';
+import { registerPanelRoutes } from '../panel/routes.js';
+import { PanelService } from '../panel/service.js';
 
 export function registerRoutes(r, app) {
-  const { cfg, db, jobs, projects, snapshots, github, releases, runner, ai, engineering } = app;
+  const { cfg, db, jobs, projects, snapshots, github, releases, runner, ai, engineering, log, panel } = app;
 
   const ensureFree = (projectId, res) => {
     if (!jobs.isBusy(projectId)) return true;
@@ -345,6 +347,8 @@ export function registerRoutes(r, app) {
       const policy = {
         ...body,
         inventoryHash: req.body?.inventoryHash || null,
+        userConfirmed: true,
+        source: 'user',
         updatedAt: new Date().toISOString(),
       };
       await saveFieldPolicy(metaDir, policy);
@@ -384,68 +388,9 @@ export function registerRoutes(r, app) {
     }
   });
 
-  r.post('/api/panel/chat', async (req, res) => {
-    try {
-      const message = String(req.body?.message || '').trim();
-      if (!message) return res.status(400).json({ ok: false, error: 'message required' });
-      const effectiveLang = resolveEffectiveLanguage({
-        message,
-        selectedLocale: req.body?.uiLocale || '',
-        acceptLanguage: String(req.headers['accept-language'] || ''),
-      });
-      const st = ai.status?.() || {};
-      if (!st.configured) {
-        const vi = effectiveLang === 'Vietnamese';
-        return res.json({
-          ok: true,
-          configured: false,
-          source: 'local',
-          provider: 'local',
-          model: 'guide',
-          reply: vi
-            ? 'Chưa có AI. Mở ⚙ Settings → thêm Gemini (hoặc DeepSeek/Custom) → Save, rồi chat lại ở panel.'
-            : 'No AI configured. Open ⚙ Settings → add Gemini (or DeepSeek/Custom) → Save, then try the panel again.',
-        });
-      }
-      const hist = Array.isArray(req.body?.history) ? req.body.history.slice(-4) : [];
-      const histText = hist
-        .map((h) => `${h.role || 'user'}: ${String(h.content || '').slice(0, 400)}`)
-        .filter(Boolean)
-        .join('\n');
-      const system = [
-        'App Builder — Pi SoloHost robot panel. Be short and practical.',
-        languageInstructionFor(effectiveLang),
-        'Help with Build, Run, Improve, Publish, GitHub token, SoloHost install (2 files), Feedback.',
-        'You are App Builder, not Personal AI Hub. Never invent Publish success.',
-      ].join('\n');
-      const prompt = histText ? `${histText}\nuser: ${message}` : message;
-      const out = await Promise.race([
-        ai.complete({ task: 'USER_CHAT', prompt, system, json: false }),
-        new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('AI timed out after 55s'), { code: 'TIMEOUT' })), 55000)),
-      ]);
-      const reply = String(out?.text || out?.reply || out?.content || '').trim();
-      if (!reply) return res.status(502).json({ ok: false, configured: true, error: 'Empty AI response', source: 'builder-hub' });
-      return res.json({
-        ok: true,
-        reply,
-        configured: true,
-        source: 'builder-hub',
-        provider: out.provider || st.primary || 'builder',
-        model: out.model || 'auto',
-        actions: [],
-      });
-    } catch (err) {
-      const msg = String(err.message || err).slice(0, 240);
-      return res.status(502).json({
-        ok: false,
-        configured: true,
-        source: 'builder-hub',
-        error: `AI unavailable: ${msg}`,
-        reply: `AI unavailable: ${msg}`,
-        code: err.code || 'AI_ERROR',
-      });
-    }
-  });
+  // Unified v1.12.0 Panel Coordinator routes (workspaces, models, intake, chat, missions)
+  const panelService = panel || new PanelService({ cfg, db, ai, projects, jobs, log });
+  registerPanelRoutes(r, panelService);
 
 
   // Discover models using Provider + API key from Settings form (before or after Add).
@@ -675,7 +620,7 @@ export function registerRoutes(r, app) {
     return res.json({
       ok: true,
       diff: stored,
-      brief: formatDiffBrief(stored, { locale }),
+      brief: formatDiffBrief(stored, { locale, full: true }),
       summary: stored.summary,
     });
   });

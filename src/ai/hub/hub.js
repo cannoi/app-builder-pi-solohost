@@ -197,16 +197,18 @@ export class AIProviderHub {
     this.cfg.ai.provider = preferred || gm?.provider || ds?.provider || st.connections?.[0]?.provider || 'gemini';
   }
 
-  candidates(task, modelRef = '') {
+  candidates(task, modelRef = '', { explicitModel = false } = {}) {
     const st = this.state(); const level = taskComplexity(task);
     let list = (st.connections || []).filter((c) => this.key(c) && c.status !== 'INVALID');
     const selected = normalizePreferredModels(st.preferredModels || []);
-    if (selected.length) {
-      const filtered = list.filter((c) => selected.some((ref) => ref.startsWith(`${c.provider}:`) || ref.startsWith(`${c.id}:`) || ref === c.provider));
-      if (filtered.length) list = filtered;
-    } else if (st.preferredProvider && st.preferredProvider !== 'AUTO') {
-      const locked = list.filter((c) => c.provider === st.preferredProvider);
-      if (locked.length) list = locked;
+    if (!explicitModel) {
+      if (selected.length) {
+        const filtered = list.filter((c) => selected.some((ref) => ref.startsWith(`${c.provider}:`) || ref.startsWith(`${c.id}:`) || ref === c.provider));
+        if (filtered.length) list = filtered;
+      } else if (st.preferredProvider && st.preferredProvider !== 'AUTO') {
+        const locked = list.filter((c) => c.provider === st.preferredProvider);
+        if (locked.length) list = locked;
+      }
     }
     const out = [];
     for (const conn of list) {
@@ -221,11 +223,11 @@ export class AIProviderHub {
         const ref = `${conn.provider}:${model.id}`;
         const legacyRef = `${conn.id}:${model.id}`;
         if (modelRef && modelRef !== ref && modelRef !== legacyRef) continue;
-        if (selected.length && !selected.includes(ref) && !selected.includes(legacyRef) && !selected.includes(model.id)) continue;
+        if (!explicitModel && selected.length && !selected.includes(ref) && !selected.includes(legacyRef) && !selected.includes(model.id)) continue;
         out.push({ conn, model: model.id, ref, score: scoreModel(model, level) });
       }
     }
-    if (!out.length) {
+    if (!out.length && !explicitModel) {
       for (const conn of list) {
         const models = normalizeModelsState(conn.models);
         const first = models[0] || (catalogEntry(conn.provider)?.fallbackModels || []).map((id) => ({ id }))[0];
@@ -237,17 +239,18 @@ export class AIProviderHub {
     return out.sort((a, b) => (rank.get(b.ref) || 0) - (rank.get(a.ref) || 0) || (added.get(b.conn.id) || 0) - (added.get(a.conn.id) || 0) || b.score - a.score);
   }
 
-  async execute({ task, prompt, system, json = false, images = [], modelRef = '', signal = null, timeoutMs = 0, cancelSignal = null }) {
+  async execute({ task, prompt, system, json = false, images = [], modelRef = '', explicitModel = false, signal = null, timeoutMs = 0, cancelSignal = null }) {
     const st = this.state();
     const level = taskComplexity(task);
     const preferred = normalizePreferredModels(st.preferredModels || (st.preferredModel ? [st.preferredModel] : []));
     const explicitRef = modelRef || '';
+    const bypassBuilderLock = Boolean(explicitModel && explicitRef);
     const isLockedSelection = Boolean(explicitRef || preferred.length);
-    let picks = this.candidates(task, explicitRef || preferred[0] || '');
+    let picks = this.candidates(task, bypassBuilderLock ? explicitRef : (explicitRef || preferred[0] || ''), { explicitModel: bypassBuilderLock });
     // Locked selection: try the selected model first; on transient/unavailable errors only,
     // allow same-connection backup models (same provider + key) without ever crossing providers.
     if (isLockedSelection) {
-      const want = explicitRef || preferred[0];
+      const want = bypassBuilderLock ? explicitRef : (explicitRef || preferred[0]);
       const locked = picks.filter((p) => p.ref === want || p.model === want.split(':').slice(1).join(':') || `${p.conn.provider}:${p.model}` === want);
       let primary = locked[0] || null;
       if (!primary) {
@@ -255,10 +258,10 @@ export class AIProviderHub {
         const mid = rest.join(':') || want;
         const conn = (st.connections || []).find((c) => (c.provider === prov || c.id === prov) && this.key(c) && c.status !== 'INVALID')
           || (st.connections || []).find((c) => c.provider === prov || c.id === prov)
-          || (st.connections || [])[0];
+          || (!bypassBuilderLock ? (st.connections || [])[0] : null);
         if (conn) primary = { conn, model: mid, ref: want, score: 100 };
       }
-      picks = primary ? [primary, ...sameConnectionBackups(primary, preferred, level)] : [];
+      picks = primary ? (bypassBuilderLock ? [primary] : [primary, ...sameConnectionBackups(primary, preferred, level)]) : [];
     } else if (picks.length > 1) {
       // 1.8.9: AUTO mode (no user-selected model) gets a short fallback ladder so one retired / overloaded /
       // rate-limited model cannot fail the whole request. A user-selected model stays provider-locked (above).

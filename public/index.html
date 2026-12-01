@@ -7,9 +7,9 @@
   <title>App Builder — Pi SoloHost</title>
   <meta name="theme-color" content="#0e1116">
   <link rel="icon" href="/ai-icon.png">
-  <link rel="stylesheet" href="/styles.css?v=1.11.0">
+  <link rel="stylesheet" href="/styles.css?v=1.12.0">
 <style>.paf-made-by{position:fixed;right:8px;bottom:8px;width:min(72px,12vw);max-width:12vw;height:auto;object-fit:contain;opacity:.5;background:transparent;padding:0;border:0;box-shadow:none;filter:none;pointer-events:none;z-index:30}</style>
-  <link rel="stylesheet" href="/ai-panel.css?v=1.11.0">
+  <link rel="stylesheet" href="/ai-panel.css?v=1.12.0">
 </head><body data-ui-simple="1">
   <div id="app"><header class="hero">
   <img src="/banner.png" alt="App Builder — Pi SoloHost">
@@ -378,30 +378,132 @@
     </button>
   </div>
 
-  <!-- Unified AI Panel: Chat | Feedback | Settings | Logs -->
+  <!-- Unified AI Panel: Chat | Plan | Files | Memory | Feedback | Logs -->
   <div class="panel-overlay" id="aiOverlay" hidden style="z-index:400">
     <div class="panel ai-panel" id="aiPanel">
       <div class="panel-header">
-        <span class="panel-title">✦ AI</span>
+        <span class="panel-title" data-i18n="panel.title">✦ AI Coordinator</span>
         <button type="button" class="panel-close" id="aiClose" aria-label="Close">×</button>
       </div>
-      <div class="panel-tabs" id="panelTabs">
-        <button type="button" class="tab active" data-tab="chat">Chat</button>
-        <button type="button" class="tab" data-tab="feedback">Feedback <span class="tab-badge" id="fbTabBadge" hidden></span></button>
-        <button type="button" class="tab" data-tab="logs">Logs</button>
+
+      <div class="panel-controls" id="panelControls">
+        <div class="panel-ctrl-group">
+          <select id="panelProjectSelect" class="panel-select" aria-label="Panel Workspace Project">
+            <option value="_general" data-i18n="panel.workspace.general">General (New Project)</option>
+          </select>
+          <button type="button" class="panel-sync-btn" id="panelProjectSync" hidden data-i18n="panel.workspace.sync">Sync project</button>
+        </div>
+        <div class="panel-ctrl-group panel-model-group">
+          <select id="panelModelSelect" class="panel-select" aria-label="Panel AI Model">
+            <option value="auto" data-i18n="panel.model.auto">Auto (Recommended)</option>
+            <option value="follow_builder" data-i18n="panel.model.followBuilder">Follow Builder</option>
+          </select>
+          <span class="panel-model-state" id="panelModelState" title="Model status"></span>
+        </div>
+        <div class="panel-ctrl-sub">
+          <label class="panel-fallback-label" id="panelFallbackWrap">
+            <input type="checkbox" id="panelFallbackToggle" checked>
+            <span data-i18n="panel.model.fallbackToggle">Auto fallback</span>
+          </label>
+          <span class="panel-model-hint" id="panelModelHint" hidden></span>
+        </div>
+        <div class="panel-workspace-banner" id="panelWorkspaceBanner" hidden></div>
+      </div>
+
+      <div class="panel-tabs" id="panelTabs" role="tablist">
+        <button type="button" class="tab active" data-tab="chat" data-i18n="panel.tab.chat">Chat</button>
+        <button type="button" class="tab" data-tab="plan"><span data-i18n="panel.tab.plan">Plan</span> <span class="tab-badge" id="planTabBadge" hidden></span></button>
+        <button type="button" class="tab" data-tab="files" data-i18n="panel.tab.files">Files</button>
+        <button type="button" class="tab" data-tab="memory" data-i18n="panel.tab.memory">Memory</button>
+        <button type="button" class="tab" data-tab="feedback"><span data-i18n="panel.tab.feedback">Feedback</span> <span class="tab-badge" id="fbTabBadge" hidden></span></button>
+        <button type="button" class="tab" data-tab="logs" data-i18n="panel.tab.logs">Logs</button>
       </div>
 
       <!-- Chat tab -->
       <div class="tab-pane active" id="tab-chat">
         <div class="panel-body" id="aiChat"></div>
+        <div class="panel-quick-options" id="aiQuickRow" hidden></div>
         <div class="panel-footer">
-          <input type="text" id="aiInput" placeholder="Ask about Builder, Publish, preview……" autocomplete="off" enterkeyhint="send">
+          <input type="text" id="aiInput" placeholder="Ask, paste long requirements, or coordinate a Mission…" data-i18n-placeholder="panel.chat.placeholder" autocomplete="off" enterkeyhint="send">
+          <button type="button" id="aiPlanBtn" class="panel-plan-btn" data-i18n="panel.chat.makePlan" title="Create step-by-step plan">📋 Plan</button>
           <button type="button" id="aiSend" aria-label="Send">➤</button>
         </div>
         <div class="ai-status-bar" id="aiStatusBar">AI: checking…</div>
       </div>
 
-      <!-- Feedback tab -->
+      <!-- Plan / Mission tab -->
+      <div class="tab-pane" id="tab-plan">
+        <div class="panel-body plan-body">
+          <div id="planEmpty" class="panel-empty">
+            <p class="plan-empty-text" data-i18n="panel.plan.empty">No active Mission yet. Describe what you want below or analyze files in Files tab.</p>
+            <textarea id="planQuickInput" class="intake-textarea" rows="3" placeholder="Describe what you want to build or improve — I'll create a step-by-step plan…" data-i18n-placeholder="panel.plan.quickPlaceholder"></textarea>
+            <div class="plan-quick-actions">
+              <button type="button" id="planQuickCreateBtn" class="panel-primary-btn" data-i18n="panel.plan.quickBtn">✨ Create Plan</button>
+              <button type="button" id="planOpenFilesBtn" class="ws-btn" data-i18n="panel.plan.fromFilesLink">Or analyze files in Files tab</button>
+            </div>
+            <div id="planQuickStatus" class="intake-status"></div>
+          </div>
+          <div id="planHeader" class="plan-header" hidden></div>
+          <div id="planDecisionCard" class="plan-decision-card" hidden></div>
+          <div id="planRiskBanner" class="plan-risk-card" hidden></div>
+          <div id="planActions" class="plan-actions" hidden></div>
+          <div id="planEditRow" class="plan-edit-row" hidden>
+            <input type="text" id="planEditInput" placeholder="Adjust plan in plain language…" data-i18n-placeholder="panel.plan.editPlaceholder">
+            <button type="button" id="planEditBtn" class="ws-btn" data-i18n="panel.plan.applyEdit">Update Plan</button>
+          </div>
+          <div id="planTasks" class="plan-tasks"></div>
+          <details id="planTechDetails" class="plan-tech-details" hidden>
+            <summary data-i18n="panel.plan.techDetails">Technical details & logs</summary>
+            <div id="planMetrics" class="plan-metrics" hidden></div>
+            <div id="planEvents" class="plan-events"></div>
+          </details>
+        </div>
+      </div>
+
+      <!-- Files / Intake tab -->
+      <div class="tab-pane" id="tab-files">
+        <div class="panel-body files-body">
+          <div id="panelFileDrop" class="intake-dropzone" tabindex="0" role="button">
+            <span data-i18n="panel.files.drop">Drop up to 8 files (code, docs, ZIP, max 64MB) or click to choose</span>
+          </div>
+          <input type="file" id="panelFileInput" multiple hidden accept=".zip,.txt,.md,.json,.yaml,.yml,.js,.mjs,.cjs,.ts,.tsx,.jsx,.html,.css,.py,.go,.php,.sql,.csv,.pdf">
+          <div id="panelFileList" class="intake-file-list"></div>
+          <textarea id="panelPasteText" class="intake-textarea" rows="4" placeholder="Or paste long requirements / spec (up to 200KB)…" data-i18n-placeholder="panel.files.pastePlaceholder"></textarea>
+          <div class="intake-actions">
+            <button type="button" id="panelAnalyzeIntakeBtn" class="panel-primary-btn" data-i18n="panel.files.analyze">Analyze & Prepare Brief</button>
+          </div>
+          <div id="panelIntakeStatus" class="intake-status"></div>
+          <div id="panelIntakeOutput" class="intake-output"></div>
+        </div>
+      </div>
+
+      <!-- Memory / Workspace State tab -->
+      <div class="tab-pane" id="tab-memory">
+        <div class="panel-body memory-body">
+          <div class="memory-card">
+            <h4 data-i18n="panel.memory.profileTitle">User Profile</h4>
+            <div id="memoryProfileBox" class="memory-profile-row"></div>
+          </div>
+          <div class="memory-card">
+            <h4 data-i18n="panel.memory.digestTitle">Workspace Project Digest</h4>
+            <div id="memoryDigestBox" class="memory-text"></div>
+          </div>
+          <div class="memory-card">
+            <h4 data-i18n="panel.memory.summaryTitle">Conversation Summary & Metrics</h4>
+            <div id="memorySummaryBox" class="memory-text"></div>
+          </div>
+          <div class="memory-danger-row">
+            <button type="button" id="memoryClearBtn" class="panel-danger-btn" data-i18n="panel.memory.clearBtn">Clear workspace memory</button>
+            <div id="memoryClearConfirm" class="memory-confirm-box" hidden>
+              <span data-i18n="panel.memory.clearConfirm">Confirm clear this workspace memory?</span>
+              <button type="button" id="memoryClearYes" class="panel-danger-btn">✓</button>
+              <button type="button" id="memoryClearNo" class="ws-btn">✕</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Feedback tab (preserved intact) -->
       <div class="tab-pane" id="tab-feedback">
         <div class="panel-body fb-body">
           <div id="fbNotices" class="fb-notices"></div>
@@ -442,9 +544,9 @@
 
   
 
-<!-- shfh-client removed: universal feedback panel --><script src="/i18n.js?v=1.11.0"></script>
-  <script type="module" src="/app.js?v=1.11.0"></script>
-  <script type="module" src="/templates.js?v=1.11.0"></script><img
+<!-- shfh-client removed: universal feedback panel --><script src="/i18n.js?v=1.12.0"></script>
+  <script type="module" src="/app.js?v=1.12.0"></script>
+  <script type="module" src="/templates.js?v=1.12.0"></script><img
 class="paf-made-by"
 src="/made-by.png"
 alt="Made with App Builder — Pi SoloHost">
@@ -452,8 +554,8 @@ alt="Made with App Builder — Pi SoloHost">
 <!-- AI panel: SDK (optional) → client module → feedback → panel controller -->
 <script>window.BUILDER_API_BASE = window.BUILDER_API_BASE || window.location.origin;</script>
 <script src="/ai-hub-sdk.js"></script>
-<script src="/ai-module/ai-module.js?v=1.4.77"></script>
+<script src="/ai-module/ai-module.js?v=1.12.0"></script>
 <script src="/feedback-module/feedback-module.js?v=1.4.77"></script>
-<script src="/ai-panel.js?v=1.8.24"></script>
+<script src="/ai-panel.js?v=1.12.0"></script>
 </body>
                                              </html>

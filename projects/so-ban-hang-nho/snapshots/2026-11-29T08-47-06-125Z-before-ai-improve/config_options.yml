@@ -1,0 +1,7 @@
+title: "Sổ Bán Hàng Nhỏ"
+eyebrow: SoloHost App
+description: "Tạo app quản lý bán hàng đơn giản cho cửa hàng nhỏ"
+footer_hint: "Only enter required secrets (at most 2). Other settings use safe defaults."
+output_file: .env
+after_save: "Settings saved. Start the app from SoloHost."
+fields: []

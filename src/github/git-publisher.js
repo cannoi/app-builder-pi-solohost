@@ -95,12 +95,15 @@ export async function validateReleaseProject(sourceDir, { context = 'source', up
   const errors = [];
   const warnings = [];
   if (!files.length) errors.push('The project has no files.');
-  if (!files.includes('Dockerfile')) errors.push('Dockerfile is missing.');
+  const rootDockerfile = files.includes('Dockerfile')
+    ? 'Dockerfile'
+    : files.find((f) => !f.includes('/') && f.toLowerCase() === 'dockerfile') || null;
+  if (!rootDockerfile) errors.push('Dockerfile is missing.');
   if (!files.some((f) => f === 'docker-compose.yml' || f === 'solohost/docker-compose.yml')) {
     errors.push('docker-compose.yml is missing.');
   }
   if (files.some((f) => f.includes('..') || path.isAbsolute(f))) errors.push('Unsafe file path found.');
-  const dockerfile = await fs.readFile(path.join(sourceDir, 'Dockerfile'), 'utf8').catch(() => '');
+  const dockerfile = rootDockerfile ? await fs.readFile(path.join(sourceDir, rootDockerfile), 'utf8').catch(() => '') : '';
   const composePaths = ['docker-compose.yml', 'solohost/docker-compose.yml'];
   const composePath = composePaths.find((f) => files.includes(f));
   const compose = composePath ? await fs.readFile(path.join(sourceDir, composePath), 'utf8').catch(() => '') : '';

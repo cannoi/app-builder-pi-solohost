@@ -1,0 +1,10 @@
+services:
+  app:
+    image: ghcr.io/OWNER/source:latest
+    restart: unless-stopped
+    labels:
+      pi.ui.primary: "true"
+    ports:
+      - "127.0.0.1:35662:8080"
+    environment:
+      PORT: 8080

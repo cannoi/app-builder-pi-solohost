@@ -84,6 +84,7 @@ export async function call(ai, {
   signal = null,
   projectId = null,
   modelRef = '',
+  explicitModel = false,
   timeoutMs = 0,
 } = {}) {
   if (!ai || typeof ai.complete !== 'function') {
@@ -113,6 +114,7 @@ export async function call(ai, {
     const timeout = AbortSignal.timeout(ms);
     const combined = signal ? AbortSignal.any([timeout, signal]) : timeout;
     try {
+      const useExplicit = Boolean(explicitModel && attempt === 1);
       const result = await ai.complete({
         task,
         system,
@@ -124,6 +126,7 @@ export async function call(ai, {
         timeoutMs: ms,
         projectId,
         modelRef: attempt === 1 ? modelRef : '',
+        explicitModel: useExplicit,
       });
       breakerOk(key);
       return { ...result, text: result?.text ?? '', attempts: attempt, output };

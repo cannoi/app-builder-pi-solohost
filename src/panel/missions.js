@@ -1,0 +1,503 @@
+/**
+ * SQLite-backed Mission Store (`missions`, `mission_tasks`, `mission_events`),
+ * with in-memory fallback for isolated unit tests.
+ * Includes dependency resolution, strict projectKey ownership checks,
+ * startup crash recovery (`running` -> `paused`), and local-only metrics.
+ */
+import { uuid } from '../utils/ids.js';
+import { normalizeBudget } from './budget.js';
+import { redactDeep, redactText } from './redact.js';
+import { GENERAL_PROJECT_KEY, normalizeProjectKey } from './memory.js';
+
+export class MissionStore {
+  constructor({ db = null, log = null } = {}) {
+    this.db = db;
+    this.log = log;
+    this.memMissions = new Map();
+    this.memTasks = new Map();
+    this.memEvents = new Map();
+  }
+
+  createMission({
+    id = null,
+    projectId = GENERAL_PROJECT_KEY,
+    title = '',
+    goal = '',
+    brief = {},
+    language = 'English',
+    panelModel = null,
+    budget = {},
+    tasks = [],
+    status = 'awaiting_approval',
+  } = {}) {
+    const missionId = id || `mis_${uuid().slice(0, 12)}`;
+    const now = new Date().toISOString();
+    const projectKey = normalizeProjectKey(projectId);
+    const normBudget = normalizeBudget(budget);
+    const usage = { aiCalls: 0, replans: 0, startedAt: null, fingerprints: [] };
+
+    const mission = {
+      id: missionId,
+      projectId: projectKey,
+      title: redactText(String(title || goal || 'Mission').slice(0, 200)),
+      goal: redactText(String(goal || title || '').slice(0, 2000)),
+      brief: redactDeep(brief || {}),
+      status,
+      planVersion: 1,
+      language: String(language || 'English'),
+      panelModel: panelModel ? redactDeep(panelModel) : null,
+      budget: normBudget,
+      usage,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    if (this.db) {
+      this.db.run(
+        `INSERT INTO missions(id,project_id,title,goal,brief,status,plan_version,language,panel_model,budget,usage,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        mission.id,
+        mission.projectId,
+        mission.title,
+        mission.goal,
+        JSON.stringify(mission.brief),
+        mission.status,
+        mission.planVersion,
+        mission.language,
+        mission.panelModel ? JSON.stringify(mission.panelModel) : null,
+        JSON.stringify(mission.budget),
+        JSON.stringify(mission.usage),
+        mission.createdAt,
+        mission.updatedAt,
+      );
+    } else {
+      this.memMissions.set(mission.id, mission);
+      this.memTasks.set(mission.id, []);
+      this.memEvents.set(mission.id, []);
+    }
+
+    if (Array.isArray(tasks) && tasks.length) {
+      this.savePlanTasks(missionId, 1, tasks);
+    }
+    this.recordEvent(missionId, null, 'mission_created', `Mission created: ${mission.title}`, { planVersion: 1 });
+    return this.getMission(missionId);
+  }
+
+  savePlanTasks(missionId, planVersion, tasks = []) {
+    const now = new Date().toISOString();
+    const rows = tasks.map((t, index) => ({
+      id: String(t.id || `t${index + 1}`),
+      missionId,
+      planVersion: Number(planVersion || 1),
+      ord: index + 1,
+      title: redactText(String(t.title || `Task ${index + 1}`).slice(0, 240)),
+      spec: redactDeep(t.spec || {
+        goal: t.goal || t.title,
+        displayGoal: t.displayGoal || t.title,
+        scope: t.scope || { allowedPaths: ['**/*'], forbiddenPaths: [] },
+        acceptance: t.acceptance || [],
+        kind: t.kind || 'code',
+        estimate: t.estimate || { minutes: 4, complexity: 'low' },
+      }),
+      dependsOn: Array.isArray(t.dependsOn) ? t.dependsOn.map(String) : [],
+      risk: ['low', 'medium', 'high'].includes(t.risk) ? t.risk : 'low',
+      status: t.status || ((Array.isArray(t.dependsOn) && t.dependsOn.length) ? 'pending' : 'ready'),
+      attempts: Number(t.attempts || 0),
+      jobId: t.jobId || null,
+      result: t.result ? redactDeep(t.result) : null,
+      updatedAt: now,
+    }));
+
+    if (this.db) {
+      this.db.run('DELETE FROM mission_tasks WHERE mission_id = ? AND plan_version = ?', missionId, Number(planVersion || 1));
+      for (const r of rows) {
+        this.db.run(
+          `INSERT INTO mission_tasks(id,mission_id,plan_version,ord,title,spec,depends_on,risk,status,attempts,job_id,result,updated_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          `${missionId}_v${r.planVersion}_${r.id}`,
+          r.missionId,
+          r.planVersion,
+          r.ord,
+          r.title,
+          JSON.stringify(r.spec),
+          JSON.stringify(r.dependsOn),
+          r.risk,
+          r.status,
+          r.attempts,
+          r.jobId,
+          r.result ? JSON.stringify(r.result) : null,
+          r.updatedAt,
+        );
+      }
+    } else {
+      const existing = (this.memTasks.get(missionId) || []).filter((x) => x.planVersion !== Number(planVersion || 1));
+      for (const r of rows) {
+        existing.push({ ...r, storageId: `${missionId}_v${r.planVersion}_${r.id}`, shortId: r.id });
+      }
+      this.memTasks.set(missionId, existing);
+    }
+    this.recomputeReadiness(missionId);
+    return this.getTasks(missionId, planVersion);
+  }
+
+  getMission(missionId, { expectedProjectKey = null } = {}) {
+    let row = null;
+    if (this.db) {
+      row = this.db.get('SELECT * FROM missions WHERE id = ?', missionId);
+    } else {
+      row = this.memMissions.get(missionId) || null;
+    }
+    if (!row) return null;
+    const mission = this.db ? hydrateMission(row) : { ...row };
+    if (expectedProjectKey !== null && expectedProjectKey !== undefined) {
+      const want = normalizeProjectKey(expectedProjectKey);
+      if (normalizeProjectKey(mission.projectId) !== want) {
+        const err = new Error(`Mission ${missionId} does not belong to workspace ${want}.`);
+        err.code = 'WORKSPACE_ISOLATION';
+        throw err;
+      }
+    }
+    const tasks = this.getTasks(missionId, mission.planVersion);
+    const events = this.getEvents(missionId, 120);
+    const passedCount = tasks.filter((t) => t.status === 'passed' || t.status === 'skipped').length;
+    const progressPercent = tasks.length ? Math.round((passedCount / tasks.length) * 100) : 0;
+    return {
+      ...mission,
+      tasks,
+      events,
+      progressPercent,
+    };
+  }
+
+  listMissions({ projectId = null, limit = 30 } = {}) {
+    const lim = Math.max(1, Math.min(100, Number(limit) || 30));
+    let rows;
+    if (this.db) {
+      rows = projectId
+        ? this.db.all('SELECT * FROM missions WHERE project_id = ? ORDER BY updated_at DESC LIMIT ?', normalizeProjectKey(projectId), lim).map(hydrateMission)
+        : this.db.all('SELECT * FROM missions ORDER BY updated_at DESC LIMIT ?', lim).map(hydrateMission);
+    } else {
+      const all = [...this.memMissions.values()].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+      rows = projectId ? all.filter((m) => normalizeProjectKey(m.projectId) === normalizeProjectKey(projectId)) : all;
+      rows = rows.slice(0, lim);
+    }
+    return rows.map((m) => {
+      const tasks = this.getTasks(m.id, m.planVersion);
+      const passedCount = tasks.filter((t) => t.status === 'passed' || t.status === 'skipped').length;
+      const progressPercent = tasks.length ? Math.round((passedCount / tasks.length) * 100) : 0;
+      return { ...m, taskCount: tasks.length, passedCount, progressPercent };
+    });
+  }
+
+  getTasks(missionId, planVersion = null) {
+    let ver = planVersion;
+    if (ver == null) {
+      const m = this.db
+        ? this.db.get('SELECT plan_version FROM missions WHERE id = ?', missionId)
+        : this.memMissions.get(missionId);
+      ver = m ? (m.plan_version ?? m.planVersion ?? 1) : 1;
+    }
+    if (this.db) {
+      return this.db.all(
+        'SELECT * FROM mission_tasks WHERE mission_id = ? AND plan_version = ? ORDER BY ord ASC',
+        missionId,
+        Number(ver),
+      ).map(hydrateTask);
+    }
+    return (this.memTasks.get(missionId) || [])
+      .filter((t) => t.planVersion === Number(ver))
+      .sort((a, b) => a.ord - b.ord)
+      .map((t) => ({ ...t, id: t.shortId || t.id }));
+  }
+
+  updateMission(missionId, patch = {}) {
+    const cur = this.getMission(missionId);
+    if (!cur) return null;
+    const now = new Date().toISOString();
+    const next = {
+      ...cur,
+      ...(patch.title !== undefined ? { title: redactText(String(patch.title || '')) } : {}),
+      ...(patch.goal !== undefined ? { goal: redactText(String(patch.goal || '')) } : {}),
+      ...(patch.brief !== undefined ? { brief: redactDeep(patch.brief) } : {}),
+      ...(patch.status !== undefined ? { status: String(patch.status) } : {}),
+      ...(patch.planVersion !== undefined ? { planVersion: Number(patch.planVersion) } : {}),
+      ...(patch.language !== undefined ? { language: String(patch.language) } : {}),
+      ...(patch.panelModel !== undefined ? { panelModel: redactDeep(patch.panelModel) } : {}),
+      ...(patch.budget !== undefined ? { budget: cur.budget } : {}), // budget cannot be raised by Panel
+      ...(patch.usage !== undefined ? { usage: { ...(cur.usage || {}), ...patch.usage } } : {}),
+      updatedAt: now,
+    };
+    if (this.db) {
+      this.db.run(
+        `UPDATE missions SET title=?, goal=?, brief=?, status=?, plan_version=?, language=?, panel_model=?, usage=?, updated_at=? WHERE id=?`,
+        next.title,
+        next.goal,
+        JSON.stringify(next.brief || {}),
+        next.status,
+        next.planVersion,
+        next.language,
+        next.panelModel ? JSON.stringify(next.panelModel) : null,
+        JSON.stringify(next.usage || {}),
+        now,
+        missionId,
+      );
+    } else {
+      const { tasks: _t, events: _e, progressPercent: _p, ...raw } = next;
+      this.memMissions.set(missionId, raw);
+    }
+    return this.getMission(missionId);
+  }
+
+  updateTask(missionId, taskId, patch = {}, planVersion = null) {
+    const m = this.getMission(missionId);
+    if (!m) return null;
+    const ver = planVersion ?? m.planVersion;
+    const storageId = `${missionId}_v${ver}_${taskId}`;
+    const now = new Date().toISOString();
+    if (this.db) {
+      const existing = this.db.get('SELECT * FROM mission_tasks WHERE id = ?', storageId)
+        || this.db.get('SELECT * FROM mission_tasks WHERE mission_id = ? AND plan_version = ? AND id = ?', missionId, ver, taskId);
+      if (!existing) return null;
+      const hydrated = hydrateTask(existing);
+      const next = {
+        ...hydrated,
+        ...(patch.title !== undefined ? { title: redactText(String(patch.title)) } : {}),
+        ...(patch.spec !== undefined ? { spec: redactDeep(patch.spec) } : {}),
+        ...(patch.dependsOn !== undefined ? { dependsOn: patch.dependsOn } : {}),
+        ...(patch.risk !== undefined ? { risk: patch.risk } : {}),
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.attempts !== undefined ? { attempts: Number(patch.attempts) } : {}),
+        ...(patch.jobId !== undefined ? { jobId: patch.jobId } : {}),
+        ...(patch.result !== undefined ? { result: redactDeep(patch.result) } : {}),
+      };
+      this.db.run(
+        `UPDATE mission_tasks SET title=?, spec=?, depends_on=?, risk=?, status=?, attempts=?, job_id=?, result=?, updated_at=? WHERE id=?`,
+        next.title,
+        JSON.stringify(next.spec || {}),
+        JSON.stringify(next.dependsOn || []),
+        next.risk,
+        next.status,
+        next.attempts,
+        next.jobId,
+        next.result ? JSON.stringify(next.result) : null,
+        now,
+        existing.id,
+      );
+    } else {
+      const list = this.memTasks.get(missionId) || [];
+      const row = list.find((t) => t.planVersion === ver && (t.shortId === taskId || t.id === taskId));
+      if (!row) return null;
+      Object.assign(row, patch, { updatedAt: now });
+      if (patch.result !== undefined) row.result = redactDeep(patch.result);
+    }
+    this.recomputeReadiness(missionId);
+    return this.getTasks(missionId, ver).find((t) => t.id === taskId) || null;
+  }
+
+  recomputeReadiness(missionId) {
+    const m = this.db
+      ? this.db.get('SELECT plan_version FROM missions WHERE id = ?', missionId)
+      : this.memMissions.get(missionId);
+    if (!m) return;
+    const ver = m.plan_version ?? m.planVersion ?? 1;
+    const tasks = this.getTasks(missionId, ver);
+    const doneIds = new Set(tasks.filter((t) => t.status === 'passed' || t.status === 'skipped').map((t) => t.id));
+    for (const t of tasks) {
+      if (t.status === 'pending' || t.status === 'ready') {
+        const ready = (t.dependsOn || []).every((dep) => doneIds.has(dep));
+        const desired = ready ? 'ready' : 'pending';
+        if (desired !== t.status) {
+          if (this.db) {
+            this.db.run('UPDATE mission_tasks SET status=?, updated_at=? WHERE id=?', desired, new Date().toISOString(), t.storageId);
+          } else {
+            const list = this.memTasks.get(missionId) || [];
+            const row = list.find((x) => x.planVersion === ver && (x.shortId === t.id || x.id === t.id));
+            if (row) row.status = desired;
+          }
+        }
+      }
+    }
+  }
+
+  nextRunnableTask(missionId) {
+    this.recomputeReadiness(missionId);
+    const tasks = this.getTasks(missionId);
+    return tasks.find((t) => t.status === 'ready') || tasks.find((t) => t.status === 'paused') || null;
+  }
+
+  recordEvent(missionId, taskId, kind, message, data = null) {
+    const now = new Date().toISOString();
+    const safeMsg = redactText(String(message || '')).slice(0, 1200);
+    const safeData = data ? redactDeep(data) : null;
+    if (this.db) {
+      const info = this.db.run(
+        `INSERT INTO mission_events(mission_id,task_id,kind,message,data,created_at) VALUES(?,?,?,?,?,?)`,
+        missionId,
+        taskId || null,
+        String(kind || 'info').slice(0, 64),
+        safeMsg,
+        safeData ? JSON.stringify(safeData) : null,
+        now,
+      );
+      return {
+        id: Number(info?.lastInsertRowid || 0),
+        missionId,
+        taskId: taskId || null,
+        kind,
+        message: safeMsg,
+        data: safeData,
+        createdAt: now,
+      };
+    }
+    const list = this.memEvents.get(missionId) || [];
+    const ev = { id: list.length + 1, missionId, taskId: taskId || null, kind, message: safeMsg, data: safeData, createdAt: now };
+    list.push(ev);
+    this.memEvents.set(missionId, list);
+    return ev;
+  }
+
+  getEvents(missionId, limit = 150) {
+    const lim = Math.max(1, Math.min(500, Number(limit) || 150));
+    if (this.db) {
+      return this.db.all(
+        'SELECT * FROM mission_events WHERE mission_id = ? ORDER BY id ASC LIMIT ?',
+        missionId,
+        lim,
+      ).map((r) => ({
+        id: r.id,
+        missionId: r.mission_id,
+        taskId: r.task_id,
+        kind: r.kind,
+        message: r.message,
+        data: safeParse(r.data, null),
+        createdAt: r.created_at,
+      }));
+    }
+    return (this.memEvents.get(missionId) || []).slice(-lim);
+  }
+
+  bumpAiCall(missionId, count = 1) {
+    const m = this.getMission(missionId);
+    if (!m) return;
+    const usage = { ...(m.usage || {}), aiCalls: Number(m.usage?.aiCalls || 0) + count };
+    this.updateMission(missionId, { usage });
+  }
+
+  /**
+   * Startup safety recovery: move any `running` missions and `running` tasks to `paused`
+   * so user can safely inspect or resume without zombie state.
+   */
+  recoverInterrupted() {
+    let count = 0;
+    const now = new Date().toISOString();
+    if (this.db) {
+      const runningMissions = this.db.all("SELECT id FROM missions WHERE status = 'running'");
+      for (const m of runningMissions) {
+        this.db.run("UPDATE missions SET status = 'paused', updated_at = ? WHERE id = ?", now, m.id);
+        this.db.run("UPDATE mission_tasks SET status = 'paused', updated_at = ? WHERE mission_id = ? AND status = 'running'", now, m.id);
+        this.recordEvent(m.id, null, 'mission_paused_restart', 'Server restarted while Mission was running; safely marked paused.');
+        count += 1;
+      }
+      const strayTasks = this.db.all("SELECT DISTINCT mission_id FROM mission_tasks WHERE status = 'running'");
+      for (const row of strayTasks) {
+        this.db.run("UPDATE mission_tasks SET status = 'paused', updated_at = ? WHERE mission_id = ? AND status = 'running'", now, row.mission_id);
+      }
+    } else {
+      for (const [id, m] of this.memMissions.entries()) {
+        if (m.status === 'running') {
+          m.status = 'paused';
+          m.updatedAt = now;
+          for (const t of this.memTasks.get(id) || []) {
+            if (t.status === 'running') {
+              t.status = 'paused';
+              t.updatedAt = now;
+            }
+          }
+          this.recordEvent(id, null, 'mission_paused_restart', 'Server restarted while Mission was running; safely marked paused.');
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }
+
+  /**
+   * Local-only metrics (never sent externally).
+   */
+  metrics(projectId = null) {
+    const list = this.listMissions({ projectId: projectId && projectId !== GENERAL_PROJECT_KEY ? projectId : null, limit: 100 });
+    const total = list.length;
+    const completed = list.filter((m) => m.status === 'done').length;
+    const failed = list.filter((m) => m.status === 'failed' || m.status === 'blocked').length;
+    const aiCallsTotal = list.reduce((acc, m) => acc + Number(m.usage?.aiCalls || 0), 0);
+    let retriesTotal = 0;
+    let totalDurationMs = 0;
+    let durationCount = 0;
+    for (const m of list) {
+      const tasks = this.getTasks(m.id, m.planVersion);
+      retriesTotal += tasks.reduce((a, t) => a + Math.max(0, Number(t.attempts || 0) - 1), 0);
+      if (m.usage?.startedAt && m.updatedAt && ['done', 'failed', 'cancelled'].includes(m.status)) {
+        const d = Date.parse(m.updatedAt) - Date.parse(m.usage.startedAt);
+        if (Number.isFinite(d) && d >= 0) {
+          totalDurationMs += d;
+          durationCount += 1;
+        }
+      }
+    }
+    return {
+      totalMissions: total,
+      completedMissions: completed,
+      failedOrBlockedMissions: failed,
+      completionRate: total ? Math.round((completed / total) * 100) : 0,
+      avgAiCallsPerMission: total ? Number((aiCallsTotal / total).toFixed(1)) : 0,
+      totalRetries: retriesTotal,
+      avgDurationSec: durationCount ? Math.round(totalDurationMs / durationCount / 1000) : 0,
+    };
+  }
+}
+
+function hydrateMission(row) {
+  return {
+    id: row.id,
+    projectId: row.project_id || GENERAL_PROJECT_KEY,
+    title: row.title || '',
+    goal: row.goal || '',
+    brief: safeParse(row.brief, {}),
+    status: row.status || 'draft',
+    planVersion: Number(row.plan_version || 1),
+    language: row.language || 'English',
+    panelModel: safeParse(row.panel_model, null),
+    budget: normalizeBudget(safeParse(row.budget, {})),
+    usage: safeParse(row.usage, { aiCalls: 0, replans: 0, startedAt: null, fingerprints: [] }),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function hydrateTask(row) {
+  const storageId = row.id;
+  const prefix = `${row.mission_id}_v${row.plan_version}_`;
+  const shortId = storageId.startsWith(prefix) ? storageId.slice(prefix.length) : storageId;
+  return {
+    storageId,
+    id: shortId,
+    missionId: row.mission_id,
+    planVersion: Number(row.plan_version || 1),
+    ord: Number(row.ord || 1),
+    title: row.title || '',
+    spec: safeParse(row.spec, {}),
+    dependsOn: safeParse(row.depends_on, []),
+    risk: row.risk || 'low',
+    status: row.status || 'pending',
+    attempts: Number(row.attempts || 0),
+    jobId: row.job_id || null,
+    result: safeParse(row.result, null),
+    updatedAt: row.updated_at,
+  };
+}
+
+function safeParse(str, fallback) {
+  try { return str ? JSON.parse(str) : fallback; } catch { return fallback; }
+}
+
+export default MissionStore;

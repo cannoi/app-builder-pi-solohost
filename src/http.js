@@ -28,6 +28,8 @@ export function createApp() {
   const app = {
     get: (r, h) => add('GET', r, h),
     post: (r, h) => add('POST', r, h),
+    put: (r, h) => add('PUT', r, h),
+    patch: (r, h) => add('PATCH', r, h),
     delete: (r, h) => add('DELETE', r, h),
     options: (r, h) => add('OPTIONS', r, h),
     use() {},

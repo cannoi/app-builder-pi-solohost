@@ -32,6 +32,7 @@ export async function runPlaywrightE2E({
     }
 
     const actionApiHits = [];
+    const pendingApiChecks = [];
 
     if (typeof page.on === 'function') {
       page.on('pageerror', (err) => {
@@ -69,7 +70,24 @@ export async function runPlaywrightE2E({
           const isApi = /\/api\//i.test(url);
           const method = String(res?.request?.()?.method?.() || 'GET');
           const resourceType = String(res?.request?.()?.resourceType?.() || inferResourceType(url, isApi));
-          if (isApi) actionApiHits.push({ url: url.slice(0, 200), method, status, ok: status >= 200 && status < 400 });
+          let ct = '';
+          try {
+            const rawHdrs = typeof res?.headers === 'function' ? res.headers() : res?.headers;
+            ct = String(typeof rawHdrs?.get === 'function' ? rawHdrs.get('content-type') : (rawHdrs?.['content-type'] || '')).toLowerCase();
+          } catch {}
+          let hit = null;
+          if (isApi) {
+            hit = {
+              url: url.slice(0, 200),
+              method,
+              status,
+              ok: status >= 200 && status < 400,
+              contentType: ct,
+              validJson: null,
+              jsonError: null,
+            };
+            actionApiHits.push(hit);
+          }
           if (status >= 400 && url && !/favicon\.ico|example\.com|google\.com/i.test(url)) {
             failedRequests.push({
               url: url.slice(0, 200),
@@ -79,6 +97,29 @@ export async function runPlaywrightE2E({
               isApi,
               resourceType,
             });
+          } else if (hit && ct.includes('application/json') && status >= 200 && status < 400 && status !== 204 && status !== 304 && typeof res?.text === 'function') {
+            pendingApiChecks.push(
+              Promise.resolve(res.text()).then((body) => {
+                const trimmed = String(body || '').trim();
+                if (!trimmed) { hit.validJson = true; return; }
+                try {
+                  JSON.parse(trimmed);
+                  hit.validJson = true;
+                } catch (parseErr) {
+                  hit.validJson = false;
+                  hit.ok = false;
+                  hit.jsonError = String(parseErr?.message || 'Invalid JSON').slice(0, 120);
+                  failedRequests.push({
+                    url: url.slice(0, 200),
+                    method,
+                    status,
+                    error: `Invalid JSON: ${hit.jsonError}`,
+                    isApi: true,
+                    resourceType: 'xhr',
+                  });
+                }
+              }).catch(() => {})
+            );
           }
         } catch {}
       });
@@ -108,13 +149,16 @@ export async function runPlaywrightE2E({
       for (const act of verificationActions.slice(0, 6)) {
         const apiStartIdx = actionApiHits.length;
         const outcome = await performVerificationAction(page, act, latestMetrics);
+        if (pendingApiChecks.length) {
+          await Promise.race([Promise.allSettled(pendingApiChecks), new Promise((r) => setTimeout(r, 800))]);
+        }
         const triggeredApis = actionApiHits.slice(apiStartIdx);
         if (triggeredApis.length) {
           outcome.apiCalls = triggeredApis.length;
-          outcome.apiOk = triggeredApis.every((h) => h.ok);
-          outcome.apiFailed = triggeredApis.filter((h) => !h.ok).map((h) => `${h.method} ${h.url} -> ${h.status}`);
+          outcome.invalidJsonCount = triggeredApis.filter((h) => h.validJson === false).length;
+          outcome.apiOk = triggeredApis.every((h) => h.ok && h.validJson !== false);
+          outcome.apiFailed = triggeredApis.filter((h) => !h.ok || h.validJson === false).map((h) => `${h.method} ${h.url} -> ${h.jsonError || h.status}`);
         }
-        actionResults.push(outcome);
         const nextMetrics = await collectDomMetrics(page);
         if (nextMetrics) {
           const delta = compareMetrics(latestMetrics, nextMetrics);
@@ -125,11 +169,20 @@ export async function runPlaywrightE2E({
           latestMetrics = nextMetrics;
           afterMetrics = nextMetrics;
         }
+        if (act?.kind === 'fill_and_submit') {
+          outcome.formSubmitted = Boolean(outcome.performed);
+          outcome.persisted = Boolean(outcome.changed && (outcome.apiCalls ? outcome.apiOk : true));
+        }
+        actionResults.push(outcome);
       }
       if (typeof page.url === 'function') {
         const nowUrl = String(page.url() || uiUrl);
         if (nowUrl && nowUrl !== beforeUrl) urlChanged = true;
       }
+    }
+
+    if (pendingApiChecks.length) {
+      await Promise.race([Promise.allSettled(pendingApiChecks), new Promise((r) => setTimeout(r, 1200))]);
     }
 
     const afterPath = afterScreenshotPath || (screenshotPath ? deriveAfterPath(screenshotPath) : null);
@@ -182,6 +235,12 @@ export async function runPlaywrightE2E({
         criticalRequests,
         assetWarnings,
         actionResults,
+        apiInteractions: {
+          total: actionApiHits.length,
+          okCount: actionApiHits.filter((h) => h.ok && h.validJson !== false).length,
+          failedCount: actionApiHits.filter((h) => !h.ok).length,
+          invalidJsonCount: actionApiHits.filter((h) => h.validJson === false).length,
+        },
         initialMetrics: initialMetrics || {},
         afterMetrics: afterMetrics || initialMetrics || {},
         domChanged,

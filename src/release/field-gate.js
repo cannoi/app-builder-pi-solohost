@@ -43,7 +43,24 @@ export async function resolveFieldPolicy({
     };
   }
 
-  // Upgrade-origin or existing solohost package: default to full, never block
+  const hasExplicitInPayload = Boolean(
+    (payload?.fieldPolicy && typeof payload.fieldPolicy === 'object')
+    || payload?.fieldMode
+  );
+
+  // Interactive UI Publish: if the user hasn't explicitly confirmed field choices yet,
+  // present the clear field pre-selection card BEFORE generating the 2 SoloHost files.
+  // Headless API / automated calls (without interactiveFields: true) retain upgradeOrigin/existingPackage auto-defaults.
+  if (payload?.interactiveFields === true && !hasExplicitInPayload && policy?.userConfirmed !== true) {
+    return {
+      policy: policy || null,
+      needsChoice: true,
+      acceptUnverified: payload?.acceptUnverified === true,
+      hostPort: payload?.hostPort != null ? Number(payload.hostPort) : null,
+    };
+  }
+
+  // Upgrade-origin or existing solohost package: default to full, never block headless calls
   if (!policy && (upgradeOrigin || existingPackage)) {
     policy = { mode: 'full', fields: {}, fixedValues: {} };
     try {

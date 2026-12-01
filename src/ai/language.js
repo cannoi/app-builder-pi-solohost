@@ -51,9 +51,9 @@ const SCRIPT_PATTERNS = [
 
 // 2. Diacritic-distinctive Latin languages (checked before generic ASCII/English loanwords like "app" or "fix")
 const DIACRITIC_PATTERNS = [
-  ['Vietnamese', /[ăâđêôơưĂÂĐÊÔƠƯ]/u],
+  ['Vietnamese', /[ăâđêôơưĂÂĐÊÔƠƯ\u1ea0-\u1ef9]/u],
   ['Turkish', /[ğışİ]/u],
-  ['Polish', /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/u],
+  ['Polish', /[ąćęłńśźżĄĆĘŁŃŚŹŻ]/u],
   ['German', /[ß]/u],
   ['Spanish', /[ñÑ¿¡]/u],
   ['Portuguese', /[ãõÃÕ]/u],

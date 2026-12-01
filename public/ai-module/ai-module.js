@@ -92,21 +92,25 @@ window.UniversalAI = (() => {
         return json('/api/ai/catalog');
       },
       async chat(message, context = {}, extra = {}) {
+        const projectKey = extra.projectKey || context?.projectKey || context?.projectId || '_general';
         const body = JSON.stringify({
           message,
+          projectKey,
+          uiLocale: extra.uiLocale || context?.uiLocale || '',
           context,
-          history: history.slice(-4),
+          history: history.slice(-6),
           actions: extra.actions || [],
+          ...(extra.makePlan ? { makePlan: true } : {}),
         });
-        // 1) Builder-native path (same AI as main chat / Settings Gemini)
+        const timeoutMs = extra.timeoutMs || 90000;
         let out;
         try {
           console.log('[UniversalAI] chat → /api/panel/chat', String(message).slice(0, 60));
-          out = await json('/api/panel/chat', { method: 'POST', body, timeoutMs: 60000 });
+          out = await json('/api/panel/chat', { method: 'POST', body, timeoutMs });
         } catch (firstErr) {
           console.warn('[UniversalAI] panel/chat failed, trying /api/ai/chat', firstErr.message);
           try {
-            out = await json('/api/panel/chat', { method: 'POST', body, timeoutMs: 60000 });
+            out = await json('/api/ai/chat', { method: 'POST', body, timeoutMs });
           } catch (secondErr) {
             throw firstErr.message && !/Not found|404/i.test(firstErr.message) ? firstErr : secondErr;
           }

@@ -2,6 +2,7 @@
 function mountAIRoutes(router, ai, opts = {}) {
   const builderAI = opts.builderAI || null;
   const adapter = opts.adapter || null;
+  const panel = opts.panel || null;
   const log = (level, msg, extra) => {
     try { ai?.log?.(level, msg, extra); } catch {}
     if (level === 'error') console.error('[ai-panel]', msg, extra || '');
@@ -179,6 +180,20 @@ function mountAIRoutes(router, ai, opts = {}) {
         builderConfigured: builderConfigured(),
       });
       if (!message) return res.status(400).json({ ok: false, error: 'message required' });
+
+      // 0) Unified v1.12.0 PanelService entry when mounted by server
+      if (panel && typeof panel.handleChat === 'function') {
+        const result = await panel.handleChat({
+          message,
+          projectKey: b.projectKey || b.context?.projectId || '_general',
+          uiLocale: b.uiLocale || b.context?.uiLocale || '',
+          acceptLanguage: String(req.headers?.['accept-language'] || ''),
+          history: b.history,
+          context: b.context,
+          userRequestedCrossProject: Boolean(b.allowCrossProject),
+        });
+        return res.status(result.status).json(result.body);
+      }
 
       // 1) PRIMARY: Builder AIGateway (same plane as main Builder chat)
       if (builderAI && typeof builderAI.complete === 'function' && builderConfigured()) {

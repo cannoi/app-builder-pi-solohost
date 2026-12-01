@@ -96,6 +96,77 @@ function migrate(db) {
       error TEXT,
       created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS panel_workspaces (
+      project_key TEXT PRIMARY KEY,
+      project_id TEXT,
+      project_name TEXT,
+      status TEXT NOT NULL DEFAULT 'active',
+      model_mode TEXT NOT NULL DEFAULT 'auto',
+      model_ref TEXT DEFAULT '',
+      fallback_auto INTEGER NOT NULL DEFAULT 1,
+      draft TEXT DEFAULT '',
+      ui_state TEXT,
+      rolling_summary TEXT DEFAULT '',
+      digest TEXT,
+      badges TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS panel_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_key TEXT NOT NULL,
+      role TEXT NOT NULL,
+      content TEXT NOT NULL,
+      provider TEXT,
+      model TEXT,
+      source TEXT,
+      used_fallback INTEGER DEFAULT 0,
+      meta TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_panel_messages_key ON panel_messages(project_key, id);
+    CREATE TABLE IF NOT EXISTS missions (
+      id TEXT PRIMARY KEY,
+      project_id TEXT,
+      title TEXT,
+      goal TEXT,
+      brief TEXT,
+      status TEXT,
+      plan_version INTEGER DEFAULT 1,
+      language TEXT,
+      panel_model TEXT,
+      budget TEXT,
+      usage TEXT,
+      created_at TEXT,
+      updated_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_missions_project ON missions(project_id, updated_at);
+    CREATE TABLE IF NOT EXISTS mission_tasks (
+      id TEXT PRIMARY KEY,
+      mission_id TEXT,
+      plan_version INTEGER,
+      ord INTEGER,
+      title TEXT,
+      spec TEXT,
+      depends_on TEXT,
+      risk TEXT,
+      status TEXT,
+      attempts INTEGER DEFAULT 0,
+      job_id TEXT,
+      result TEXT,
+      updated_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_mission_tasks_mission ON mission_tasks(mission_id, plan_version, ord);
+    CREATE TABLE IF NOT EXISTS mission_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      mission_id TEXT,
+      task_id TEXT,
+      kind TEXT,
+      message TEXT,
+      data TEXT,
+      created_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_mission_events_mission ON mission_events(mission_id, id);
   `);
 }
 

@@ -161,7 +161,7 @@ async function interact(page, baseUrl, { maxClicks = 15, apiHits }) {
   return results;
 }
 
-async function fillAndSubmitForms(page, baseUrl, apiHits, maxForms = 3) {
+async function fillAndSubmitForms(page, baseUrl, apiHits, maxForms = 3, pendingApiChecks = []) {
   const out = [];
   const forms = await page.$$('form');
   for (const form of forms.slice(0, maxForms)) {
@@ -195,9 +195,16 @@ async function fillAndSubmitForms(page, baseUrl, apiHits, maxForms = 3) {
       await page.waitForLoadState('domcontentloaded', { timeout: 4000 }).catch(() => {});
       await page.waitForTimeout(500);
     } catch (err) { error = String(err.message || err).split('\n')[0].slice(0, 160); }
+    if (pendingApiChecks.length) {
+      await Promise.race([Promise.allSettled(pendingApiChecks), new Promise((r) => setTimeout(r, 800))]);
+    }
     const after = await domSignature(page);
-    const okApi = apiHits.slice(hitsBefore).filter((h) => h.status >= 200 && h.status < 300).length;
-    out.push({ form: meta.text || '(form)', changed: after.url !== before.url || after.len !== before.len || apiHits.length > hitsBefore, apiCalls: apiHits.length - hitsBefore, apiOk: okApi, error });
+    const slice = apiHits.slice(hitsBefore);
+    const okApi = slice.filter((h) => h.status >= 200 && h.status < 300 && h.validJson !== false).length;
+    const invalidJson = slice.filter((h) => h.validJson === false).length;
+    const changed = after.url !== before.url || after.len !== before.len || slice.length > 0;
+    const persisted = Boolean((after.url !== before.url || after.len !== before.len) && (slice.length ? okApi > 0 && invalidJson === 0 : true));
+    out.push({ form: meta.text || '(form)', changed, persisted, apiCalls: slice.length, apiOk: okApi, invalidJson, error });
     if (!sameOrigin(after.url, baseUrl)) await page.goBack({ timeout: 5000 }).catch(() => {});
   }
   return out;
@@ -261,6 +268,7 @@ async function runViewport(browser, name, { baseUrl, routes, artifactsDir, timeo
   const httpErrors = [];
   const dialogs = [];
   const apiHits = [];
+  const pendingApiChecks = [];
   page.on('console', (msg) => { if (msg.type() === 'error') consoleErrors.push(redactText(msg.text()).slice(0, 300)); });
   page.on('pageerror', (err) => pageErrors.push(redactText(String(err.message || err)).slice(0, 300)));
   page.on('requestfailed', (req) => failedRequests.push({ url: redactText(req.url()).slice(0, 200), error: req.failure()?.errorText || 'failed', sameOrigin: sameOrigin(req.url(), baseUrl) }));
@@ -269,7 +277,26 @@ async function runViewport(browser, name, { baseUrl, routes, artifactsDir, timeo
     const so = sameOrigin(u, baseUrl);
     const rt = String(res.request().resourceType() || 'other').toLowerCase();
     if (res.status() >= 400) httpErrors.push({ url: redactText(u).slice(0, 200), status: res.status(), sameOrigin: so, resourceType: rt });
-    if (so && /\/api\//.test(new URL(u).pathname) && ['fetch', 'xhr'].includes(rt)) apiHits.push({ path: new URL(u).pathname, status: res.status() });
+    if (so && /\/api\//.test(new URL(u).pathname) && ['fetch', 'xhr'].includes(rt)) {
+      const ct = String((typeof res.headers === 'function' ? res.headers()?.['content-type'] : res.headers?.get?.('content-type')) || '').toLowerCase();
+      const hit = { path: new URL(u).pathname, status: res.status(), contentType: ct, validJson: null, jsonError: null };
+      apiHits.push(hit);
+      if (ct.includes('application/json') && res.status() >= 200 && res.status() < 400 && res.status() !== 204 && typeof res.text === 'function') {
+        pendingApiChecks.push(
+          Promise.resolve(res.text()).then((body) => {
+            const trimmed = String(body || '').trim();
+            if (!trimmed) { hit.validJson = true; return; }
+            try {
+              JSON.parse(trimmed);
+              hit.validJson = true;
+            } catch (parseErr) {
+              hit.validJson = false;
+              hit.jsonError = String(parseErr?.message || 'Invalid JSON').slice(0, 120);
+            }
+          }).catch(() => {})
+        );
+      }
+    }
   });
   page.on('dialog', async (d) => { dialogs.push({ type: d.type(), message: redactText(d.message()).slice(0, 160) }); await d.dismiss().catch(() => {}); });
 
@@ -327,11 +354,14 @@ async function runViewport(browser, name, { baseUrl, routes, artifactsDir, timeo
       await page.goto(baseUrl, { timeout: 15_000, waitUntil: 'domcontentloaded' }).catch(() => {});
       await page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {});
       clickResults = await interact(page, baseUrl, { maxClicks: 15, apiHits });
-      formResults = await fillAndSubmitForms(page, baseUrl, apiHits);
+      formResults = await fillAndSubmitForms(page, baseUrl, apiHits, 3, pendingApiChecks);
       canvasGame = await exerciseCanvasGames(page);
       const dead = clickResults.filter((c) => !c.changed && !c.error);
       if (clickResults.length && dead.length === clickResults.length && !canvasGame?.changed) findings.push({ severity: 'warning', code: 'NO_FEEDBACK', viewport: name, message: `${dead.length} control(s) clicked with no visible change or API call` });
-      for (const f of formResults) if (f.apiCalls && !f.apiOk) findings.push({ severity: 'error', code: 'FORM_API_ERROR', viewport: name, message: `submitting "${f.form.slice(0, 40)}" called the API but got no 2xx` });
+      for (const f of formResults) {
+        if (f.apiCalls && !f.apiOk) findings.push({ severity: 'error', code: 'FORM_API_ERROR', viewport: name, message: `submitting "${f.form.slice(0, 40)}" called the API but got no 2xx` });
+        if (f.invalidJson) findings.push({ severity: 'error', code: 'FORM_API_INVALID_JSON', viewport: name, message: `submitting "${f.form.slice(0, 40)}" received invalid JSON from the API` });
+      }
     }
     // Browsers request /favicon.ico on their own; a missing favicon is not an app defect.
     const isFavicon = (u) => /\/favicon\.ico(\?|$)/.test(u);

@@ -23,7 +23,7 @@ export function catalogEntry(id) { return PROVIDER_CATALOG.find((p) => p.id === 
 export function taskComplexity(task = '') {
   const t = String(task || '').toUpperCase();
   // 1.8.13: idea/plan/code are product-critical — prefer high complexity routing
-  if (['CODING', 'DEBUGGING', 'ARCHITECTURE', 'SECURITY', 'PROJECT_ANALYSIS', 'PRODUCT_PLANNING', 'IDEA_ANALYSIS'].includes(t)) return 'high';
+  if (['CODING', 'DEBUGGING', 'ARCHITECTURE', 'SECURITY', 'PROJECT_ANALYSIS', 'PRODUCT_PLANNING', 'IDEA_ANALYSIS', 'PANEL_PLANNING'].includes(t)) return 'high';
   if (['CODE_REVIEW', 'TEST_GENERATION'].includes(t)) return 'medium';
   return 'low';
 }

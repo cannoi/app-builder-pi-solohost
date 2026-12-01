@@ -19,7 +19,7 @@ import { saveAttachment, attachmentContext, attachmentList, imageInputsFromAttac
 import { writeSoloHostPackage } from '../release/solohost.js';
 import { stableHostPort } from '../release/solohost-port.js';
 import { detectAppProfile } from '../runtime/app-profile.js';
-import { snapshotTree, diffTrees, formatDiffBrief } from '../projects/import-diff.js';
+import { snapshotTree, stripSnapshotText, diffTrees, formatDiffBrief } from '../projects/import-diff.js';
 import { formatSoloHostErrors } from '../release/manager.js';
 import { inferAction, extractGhcrImage, guessSoloHostPorts, classifyLogs, classifyFailureLayer, formatLayerDiagnosis, describeFailure, diagnoseSource, nextStep, guideCard, isHostDockerCommand, isNpmOnEmptyRisk, splitUserSteps, parseGithubRepoUrl } from '../scripts/ops.js';
 import { stampMadeBy } from '../projects/badge.js';
@@ -56,8 +56,11 @@ import { buildAcceptancePlan, formatAcceptancePlanSummary, evaluateAcceptance, b
 import { AgentOrchestrator, formatPlanChecklistText } from '../agent/orchestrator.js';
 import { shadowInspect } from '../engineering/hooks.js';
 import { evidenceBlockFor } from '../engineering/evidence.js';
+import { runBrowserAgent } from '../engineering/browser/agent.js';
 import { redactText } from '../engineering/redact.js';
 import { classifyError } from '../ai/client.js';
+import { collectNormalizedFindings } from '../diagnose/findings.js';
+import { assessRepairEligibility } from './repair-guard.js';
 import { configureUpgradeEngineering } from '../upgrade/engine.js';
 
 // Safety net only — does not change what inspectUpgrade does on the happy path.
@@ -180,6 +183,20 @@ export function registerPipeline(app) {
     const pastedRule = /RULE_NAME|REQUIRED CAPABILITIES|REQUIRED_CAPABILITIES/i.test(request);
     const existingSession = await projects.readMetadata(project, 'upgrade-session.json', null);
     const wasResumed = Boolean(existingSession?.status === 'paused' && existingSession?.resumable && existingSession?.request === request);
+    try {
+      const priorCtx = await loadTaskCheckpoint(projects, project).catch(() => null);
+      const upgradeCtx = createTaskContext({
+        taskType: 'UPGRADE',
+        originalRequest: request,
+        projectId: project.id,
+        projectSlug: project.slug,
+        protectedFiles: ['Dockerfile', 'docker-compose.yml', 'config_options.yml'],
+        executionPlan: ['diagnose', 'apply', 'verify'],
+      });
+      if (priorCtx?.technicalDecisions?.length) upgradeCtx.technicalDecisions = priorCtx.technicalDecisions.slice(-10);
+      enterTaskContext(upgradeCtx);
+      await saveTaskCheckpoint(projects, project, upgradeCtx).catch(() => {});
+    } catch { /* non-fatal */ }
     const session = await beginUpgradeSession({ project, projects, request, mode: (ruleText || pastedRule) ? 'rule' : 'normal' });
     if (ruleText || pastedRule) {
       try {
@@ -190,6 +207,10 @@ export function registerPipeline(app) {
         } else if (!result.needsUserAction) {
           await projects.saveMetadata(project, 'upgrade-session.json', { ...currentSession, status: 'paused', resumable: true, phase: 'rule', updatedAt: new Date().toISOString() });
         }
+        try {
+          closeTaskContext({ status: result.status === 'completed' ? 'completed' : 'paused', summary: `rule-upgrade: ${result.status}` });
+          await saveTaskCheckpoint(projects, project, getActiveTaskContext()).catch(() => {});
+        } catch {}
         projects.setStatus(projects.get(project.id), 'UPGRADE_READY'); // keep Upgrade unlocked; session may still be paused
         return { ...result, session: await projects.readMetadata(project, 'upgrade-session.json', {}) };
       } catch (err) {
@@ -197,10 +218,20 @@ export function registerPipeline(app) {
           const paused = await projects.readMetadata(project, 'upgrade-rule-execution.json', {});
           const currentSession = await projects.readMetadata(project, 'upgrade-session.json', {});
           await projects.saveMetadata(project, 'upgrade-session.json', { ...currentSession, status: 'paused', resumable: true, mode: 'rule', phase: 'rule', currentStep: paused?.tasks?.find((t) => t.status === 'pending')?.id || currentSession.currentStep || 'rule', lastError: { code: String(err.code || 'PAUSED_AI_UNAVAILABLE'), message: String(err.message || err).slice(0, 1200), at: new Date().toISOString() }, updatedAt: new Date().toISOString() });
+          try {
+            updateTaskProgress({ currentStage: 'paused', status: 'paused', detectedErrors: [String(err.message || err).slice(0, 260)] });
+            await saveTaskCheckpoint(projects, project, getActiveTaskContext()).catch(() => {});
+          } catch {}
           projects.setStatus(projects.get(project.id), 'UPGRADE_READY');
           emit('pause', 'done', `⏸ Upgrade paused safely: ${String(err.message || err).slice(0, 220)}. Resume to continue from the saved task.`);
           return { projectId: project.id, paused: true, resumable: true, execution: paused, session: await projects.readMetadata(project, 'upgrade-session.json', {}), brief: 'Upgrade paused safely. Verified work was kept. Resume to continue from the saved task.' };
         }
+        try {
+          const findings = collectNormalizedFindings({ stage: 'upgrade', error: err });
+          await projects.saveMetadata(project, 'diagnosis-findings.json', { stage: 'upgrade', at: new Date().toISOString(), findings }).catch(() => {});
+          updateTaskProgress({ currentStage: 'failed', status: 'failed', detectedErrors: [String(err.message || err).slice(0, 260)] });
+          await saveTaskCheckpoint(projects, project, getActiveTaskContext()).catch(() => {});
+        } catch {}
         throw err;
       }
     }
@@ -209,15 +240,28 @@ export function registerPipeline(app) {
       emit('patch', 'running', 'Continuing from the saved Upgrade plan. No completed step will be repeated.');
       try {
         const applied = await resumeUpgrade({ project: projects.get(project.id), projects, snapshots, ai, request, emit });
+        try {
+          updateTaskProgress({ modifiedFiles: applied.files || [], completedTasks: ['apply', 'verify'] });
+          closeTaskContext({ status: 'completed', summary: 'Upgrade resumed and applied' });
+          await saveTaskCheckpoint(projects, project, getActiveTaskContext()).catch(() => {});
+        } catch {}
         projects.setStatus(projects.get(project.id), 'UPGRADE_READY');
         return applied;
       } catch (err) {
         if (isUpgradePauseError(err)) {
           await projects.saveMetadata(project, 'upgrade-session.json', await projects.readMetadata(project, 'upgrade-session.json', {}));
+          try {
+            updateTaskProgress({ currentStage: 'paused', status: 'paused', detectedErrors: [String(err.message || err).slice(0, 260)] });
+            await saveTaskCheckpoint(projects, project, getActiveTaskContext()).catch(() => {});
+          } catch {}
           projects.setStatus(projects.get(project.id), 'UPGRADE_READY');
           emit('pause', 'done', `⏸ Upgrade paused safely: ${String(err.message || err).slice(0, 220)}. Resume to continue.`);
           return { projectId: project.id, paused: true, resumable: true, session: await projects.readMetadata(project, 'upgrade-session.json', {}), brief: 'Upgrade paused safely. Verified work was kept. Resume to continue.' };
         }
+        try {
+          const findings = collectNormalizedFindings({ stage: 'upgrade', error: err });
+          await projects.saveMetadata(project, 'diagnosis-findings.json', { stage: 'upgrade', at: new Date().toISOString(), findings }).catch(() => {});
+        } catch {}
         throw err;
       }
     }
@@ -226,6 +270,10 @@ export function registerPipeline(app) {
       let plan = await diagnoseUpgradeRequest({ project, projects, ai, request, ruleText: '' });
       await projects.saveMetadata(project, 'upgrade-plan.json', { ...plan, request, createdAt: new Date().toISOString() });
       await projects.updateMetadata?.(project, 'upgrade-session.json', {});
+      try {
+        updateTaskProgress({ currentStage: 'plan', completedTasks: ['diagnose'] });
+        await saveTaskCheckpoint(projects, project, getActiveTaskContext()).catch(() => {});
+      } catch {}
       const secretStop = /secret|credential|wallet|private key/i.test(String(plan.needs_user_action || ''));
       if (secretStop) {
         projects.setStatus(projects.get(project.id), 'UPGRADE_READY'); // advisory only — do not lock Upgrade
@@ -239,6 +287,10 @@ export function registerPipeline(app) {
           replanCount: Number(plan.replanCount || 0),
         });
         if (resolved.noChange) {
+          try {
+            closeTaskContext({ status: 'completed', summary: 'Upgrade analyzed: no code changes required' });
+            await saveTaskCheckpoint(projects, project, getActiveTaskContext()).catch(() => {});
+          } catch {}
           projects.setStatus(projects.get(project.id), 'UPGRADE_READY');
           return {
             projectId: project.id,
@@ -259,6 +311,12 @@ export function registerPipeline(app) {
       const applied = await applyUpgrade({ project: projects.get(project.id), projects, snapshots, plan, request, approved: true, ruleExecution: true });
       const sessionNow = await projects.readMetadata(project, 'upgrade-session.json', {});
       await projects.saveMetadata(project, 'upgrade-session.json', { ...sessionNow, status: 'completed', resumable: false, phase: 'complete', currentStep: 'verify', completedSteps: [...new Set([...(sessionNow.completedSteps || []), 'diagnose', 'apply', 'verify'])], changedFiles: [...new Set([...(sessionNow.changedFiles || []), ...(applied.files || [])])], finalHash: applied.sourceHash || sessionNow.workingHash || null, finishedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+      try {
+        updateTaskProgress({ modifiedFiles: applied.files || [], completedTasks: ['diagnose', 'apply', 'verify'] });
+        closeTaskContext({ status: 'completed', summary: `Upgrade applied: ${(applied.files || []).length} file(s)` });
+        await saveTaskCheckpoint(projects, project, getActiveTaskContext()).catch(() => {});
+        await projects.saveMetadata(project, 'diagnosis-findings.json', { stage: 'upgrade', at: new Date().toISOString(), findings: [] }).catch(() => {});
+      } catch {}
       projects.setStatus(projects.get(project.id), 'UPGRADE_READY');
       emit('verify', 'done', `Upgrade verified. ${applied.files.length} file(s) changed. Rollback is available if you want the previous version.`);
       return { projectId: project.id, plan, execution: applied, session: await projects.readMetadata(project, 'upgrade-session.json', {}), needsApproval: false, brief: plan.recommendation || 'Upgrade completed.', next: 'Open preview or Publish. Use Rollback if this is not what you wanted.' };
@@ -578,6 +636,11 @@ export function registerPipeline(app) {
 
           projects.setStatus(project, 'READY');
           const gate = 'First-run UI passed the product quality gate. Run the main workflow and complete runtime verification before publishing.';
+          try {
+            updateTaskProgress({ completedTasks: ['template', 'quality_gate'], currentStage: 'finalize' });
+            closeTaskContext({ status: 'completed', summary: `Real template ${filled.templateId}; score ${depth.score}/100` });
+            await saveTaskCheckpoint(projects, project, getActiveTaskContext()).catch(() => {});
+          } catch {}
           await projects.chat(
             project,
             [
@@ -622,12 +685,14 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
 
 
     let builtSummary = null;
+    let builtFindings = [];
     if (job.payload.autoBuild) {
       await projects.updateWorkPlan(project, { stepId: initialPlan.steps[2].id, step: { status: 'running' } });
       emit('generate', 'running', 'Writing the first version…');
       try {
         const built = await generateCode({ project: projects.get(project.id), analysis, plan, emit, allowFallback: Boolean(job.payload.demo), langOpts });
         builtSummary = built?.verificationSummary || null;
+        builtFindings = built?.tested?.findings || [];
         const fresh = projects.get(project.id);
         const depth = await evaluateProductDepth(projects.sourceDir(fresh.slug), {
           name: fresh.name || plan?.name || analysis?.name,
@@ -648,11 +713,22 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
           throw Object.assign(new Error(msg), { code: 'PRODUCT_TOO_THIN', checklist: depth });
         }
         emit('generate', 'done', depth.summary);
+        try {
+          updateTaskProgress({ modifiedFiles: built?.files || [], completedTasks: ['generate', 'verify'] });
+          closeTaskContext({ status: 'completed', summary: depth.summary });
+          await saveTaskCheckpoint(projects, fresh, getActiveTaskContext()).catch(() => {});
+        } catch {}
         await projects.updateWorkPlan(project, { stepId: initialPlan.steps[2].id, step: { status: 'done', result: 'Application files generated.' } });
         await projects.updateWorkPlan(project, { stepId: initialPlan.steps[3].id, step: { status: 'done', result: 'Initial checks and preview completed.' } });
         await projects.finishWorkPlan(project, 'done', 'Initial app build and verification are recorded. Future changes must use a new plan step.');
         await shadowInspect(app, { project: projects.get(project.id), taskType: 'create', emit });
       } catch (err) {
+        try {
+          const findings = collectNormalizedFindings({ stage: 'create_app', error: err });
+          await projects.saveMetadata(project, 'diagnosis-findings.json', { stage: 'create_app', at: new Date().toISOString(), findings }).catch(() => {});
+          updateTaskProgress({ currentStage: 'failed', status: 'failed', detectedErrors: [String(err.message || err).slice(0, 260)] });
+          await saveTaskCheckpoint(projects, project, getActiveTaskContext()).catch(() => {});
+        } catch {}
         await projects.updateWorkPlan(project, { stepId: initialPlan.steps[2].id, step: { status: 'failed', error: String(err.message || err).slice(0, 1000) } });
         await projects.finishWorkPlan(project, 'failed', 'Initial build stopped safely. No unverified build is reported as complete.');
         throw err;
@@ -661,7 +737,7 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
       await projects.finishWorkPlan(project, 'waiting_input', 'Plan is ready. Start Build when you want the app files generated.');
     }
 
-    return { projectId: project.id, analysis, plan, verificationSummary: builtSummary };
+    return { projectId: project.id, analysis, plan, verificationSummary: builtSummary, findings: builtFindings };
   });
 
   jobs.on('continue_build', async (job, { emit }) => {
@@ -821,6 +897,19 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
     const project = mustProject(job.payload.projectId);
     const importOrigin = await isImportOrUpgradeOrigin(project);
     const sourcePath = projects.sourceDir(project.slug);
+    try {
+      const priorRunCtx = await loadTaskCheckpoint(projects, project).catch(() => null);
+      const runCtx = createTaskContext({
+        taskType: 'RUN',
+        originalRequest: project.idea || 'Start live preview',
+        projectId: project.id,
+        projectSlug: project.slug,
+        executionPlan: ['detect', 'start', 'verify'],
+      });
+      if (priorRunCtx?.technicalDecisions?.length) runCtx.technicalDecisions = priorRunCtx.technicalDecisions.slice(-8);
+      enterTaskContext(runCtx);
+      await saveTaskCheckpoint(projects, project, runCtx).catch(() => {});
+    } catch { /* non-fatal */ }
     const profile = await detectAppProfile(sourcePath).catch(() => null);
     if (profile?.preferPublish) {
       emit('run', 'running', profile.guidance?.en || 'Heavy framework/container app — preview may be limited; Publish is the reliable path.');
@@ -851,6 +940,14 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
     const publicUiUrl = publicBase ? `${publicBase}/preview/${encodeURIComponent(project.slug)}/` : `/preview/${encodeURIComponent(project.slug)}/`;
     const previewPassed = result.status === 'passed' && result.health === true;
     const previewVerified = previewPassed && (result.e2e ? result.e2e.status === 'passed' : true);
+    const runFindings = result.status === 'passed'
+      ? []
+      : collectNormalizedFindings({ stage: 'run', runtime: result, e2e: result.e2e });
+    await projects.saveMetadata(project, 'diagnosis-findings.json', {
+      stage: 'run',
+      at: new Date().toISOString(),
+      findings: runFindings,
+    }).catch(() => {});
     const runtime = {
       ...result,
       image: null,
@@ -859,6 +956,7 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
       preview_verified: previewVerified,
       profile: result.profile || profile || null,
       diagnosticLogs: result.diagnosticLogs || null,
+      findings: runFindings,
       lastSeenAt: new Date().toISOString(),
       nextSteps: result.status === 'passed' ? ['Open the preview', 'Improve with AI if needed', 'Publish when ready'] : ['Fix the reported issue', 'Run again'],
       updatedAt: new Date().toISOString(),
@@ -878,6 +976,7 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
       preview: result,
       preview_verified: previewVerified,
       e2e: result.e2e || null,
+      findings: runFindings,
       verifiedAt: new Date().toISOString(),
     };
     const acceptanceMeta = await projects.readMetadata(project, 'acceptance.json', null);
@@ -887,6 +986,15 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
       acceptance: acceptanceMeta,
     });
     await projects.saveMetadata(project, 'test-plan.json', refreshedTests);
+    try {
+      updateTaskProgress({
+        currentStage: result.status === 'passed' ? 'verified' : 'failed',
+        verificationResults: [{ runtime: result.status, health: Boolean(result.health), findings: runFindings.length }],
+        ...(runFindings.length ? { detectedErrors: runFindings.slice(0, 4).map((f) => `${f.code || f.class}: ${f.message.slice(0, 120)}`) } : {}),
+      });
+      closeTaskContext({ status: result.status === 'passed' ? 'completed' : 'failed', summary: `preview: ${result.status}` });
+      await saveTaskCheckpoint(projects, project, getActiveTaskContext()).catch(() => {});
+    } catch {}
     if (result.status === 'passed') {
       projects.setStatus(project, 'WAITING_APPROVAL');
       emit('run', 'done', runtime.internet?.ok === true ? '✓ Preview started; health, browser, and Internet checks passed.' : '✓ Preview started and browser check passed. Internet browsing is not yet verified.');
@@ -917,6 +1025,7 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
         importSkippedChecks: Boolean(importOrigin),
         publishAllowed: true,
         appProfile: profile || null,
+        findings: runFindings,
         downloads: [],
         ui_url: publicUiUrl,
         next: 'Publish stays unlocked. You can review the preview log above or Publish directly.',
@@ -936,11 +1045,13 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
           message,
         ].filter(Boolean).join('\n');
         const report = await diagnoseProject({ project, projects, db: app.db, logs: runtimeLogs });
+        const diagFindings = collectNormalizedFindings({ stage: 'run', runtime: result, e2e: result.e2e, diagnosis: report });
+        await projects.saveMetadata(project, 'diagnosis-findings.json', { stage: 'run', at: new Date().toISOString(), findings: diagFindings }).catch(() => {});
         await refreshProjectBrain({ project, projects, db: app.db, extra: { notes: report.rootCause } });
         const brief = formatUserDiagnosis(report, result.error || result.diagnosticLogs?.stderrTail || '');
         emit('diagnose', 'done', brief);
         const err = new Error(brief);
-        err.diagnosis = report;
+        err.diagnosis = { ...report, normalizedFindings: diagFindings };
         throw err;
       } catch (diagErr) {
         if (diagErr.diagnosis) throw diagErr;
@@ -950,6 +1061,7 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
     return {
       ...runtime,
       verificationSummary: refreshedTests.verificationSummary,
+      findings: runFindings,
       downloads: [],
       ui_url: publicUiUrl,
       next: 'Open the test link, improve if needed, then Publish.',
@@ -1629,6 +1741,17 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
         emit('repair', 'failed', String(err.message || err).slice(0, 240));
       }
     }
+    const workflowFindings = collectNormalizedFindings({ stage: 'github_actions', workflowDiagnostics: diagnostics });
+    await projects.saveMetadata(project, 'diagnosis-findings.json', { stage: 'github_actions', at: new Date().toISOString(), findings: workflowFindings }).catch(() => {});
+    const actionEligibility = assessRepairEligibility({
+      errorText: `${classified?.code || ''}\n${classified?.title || ''}\n${diagnostics.logTail || ''}`,
+      attempt: 0,
+      maxAttempts: 1,
+    });
+    if (!actionEligibility.allowAi) {
+      emit('diagnose', 'done', actionEligibility.skipReason);
+      return { ok: false, reason: actionEligibility.skipReason, skippedAi: true, classification: actionEligibility.classification, findings: workflowFindings };
+    }
     const evidence = clampText(`${diagnostics.summary}\nCLASSIFICATION: ${JSON.stringify(classified || {})}\nFAILED JOBS:\n${JSON.stringify(diagnostics.jobs || [])}\nLOG:\n${diagnostics.logTail}`, 16000);
     emit('diagnose', 'running', 'Reading the failed GitHub Actions job and asking AI for the smallest safe fix…');
     let r;
@@ -2188,8 +2311,8 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
     // Capture working tree BEFORE this ZIP replaces it (for user-facing import diff).
     let beforeTree = null;
     try {
-      beforeTree = await snapshotTree(dest);
-      await projects.saveMetadata(project, 'import-diff-before.json', beforeTree);
+      beforeTree = await snapshotTree(dest, { withText: true });
+      await projects.saveMetadata(project, 'import-diff-before.json', stripSnapshotText(beforeTree));
     } catch { beforeTree = { entries: {}, fileCount: 0 }; }
     let stack;
     try {
@@ -2208,8 +2331,8 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
     // Diff: previous working tree vs this uploaded ZIP (now current)
     let importDiff = null;
     try {
-      const afterTree = await snapshotTree(dest);
-      await projects.saveMetadata(project, 'import-diff-after.json', afterTree);
+      const afterTree = await snapshotTree(dest, { withText: true });
+      await projects.saveMetadata(project, 'import-diff-after.json', stripSnapshotText(afterTree));
       const beforeMeta = beforeTree || await projects.readMetadata(project, 'import-diff-before.json', { entries: {} });
       importDiff = diffTrees(beforeMeta, afterTree);
       await projects.saveMetadata(project, 'import-diff.json', {
@@ -2218,7 +2341,7 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
         comparedAt: new Date().toISOString(),
         label: 'uploaded_zip_vs_previous_working_tree',
       });
-      emit('import', 'done', formatDiffBrief(importDiff, { locale: 'en' }));
+      emit('import', 'done', formatDiffBrief(importDiff, { locale: 'en', full: true }));
     } catch { /* non-fatal */ }
     await projects.saveMetadata(project, 'user-language.json', { language: detectUserLanguage(job.payload.idea || job.payload.filename || 'Imported app'), source: job.payload.idea || job.payload.filename || 'Imported app' });
 
@@ -2396,6 +2519,287 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
     };
   });
 
+  function matchScopeGlob(relPath, pattern) {
+    const clean = String(relPath || '').replace(/\\/g, '/').replace(/^\.\//, '');
+    const pat = String(pattern || '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
+    if (!pat) return false;
+    if (pat === '**/*' || pat === '*') return true;
+    const escaped = pat
+      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+      .replace(/\*\*/g, '::DOUBLE_STAR::')
+      .replace(/\*/g, '[^/]*')
+      .replace(/::DOUBLE_STAR::/g, '.*');
+    return new RegExp(`^${escaped}$`, 'i').test(clean);
+  }
+
+  function buildChecksList({ staticResult, nodeResult, scan, runtime, browserQaUnavailable = false, extraBrowserCheck = null }) {
+    const checks = [];
+    if (staticResult) {
+      checks.push({
+        name: 'static',
+        pass: staticResult.status === 'passed',
+        skipped: staticResult.status === 'skipped',
+        detail: staticResult.status,
+      });
+    }
+    if (nodeResult) {
+      checks.push({
+        name: 'unit_test',
+        pass: nodeResult.status === 'passed' || nodeResult.status === 'skipped',
+        skipped: nodeResult.status === 'skipped' || Boolean(nodeResult.unverified),
+        detail: nodeResult.status,
+      });
+    }
+    if (scan) {
+      checks.push({
+        name: 'security',
+        pass: Number(scan.critical || 0) === 0,
+        detail: `${scan.critical || 0} critical`,
+      });
+    }
+    if (runtime) {
+      checks.push({
+        name: 'preview',
+        pass: runtime.status === 'passed' || runtime.status === 'preview_limited',
+        skipped: runtime.status === 'preview_limited',
+        detail: runtime.status,
+      });
+    }
+    if (extraBrowserCheck) {
+      checks.push(extraBrowserCheck);
+    } else if (runtime?.e2e) {
+      const unavailable = runtime.e2e.evidence?.browserAvailable === false || runtime.e2e.status === 'skipped';
+      checks.push({
+        name: 'browser_qa',
+        pass: unavailable ? true : runtime.e2e.status === 'passed',
+        skipped: unavailable,
+        detail: unavailable ? 'Chromium unavailable' : runtime.e2e.status,
+      });
+    } else if (browserQaUnavailable) {
+      checks.push({
+        name: 'browser_qa',
+        pass: true,
+        skipped: true,
+        detail: 'Chromium unavailable',
+      });
+    }
+    return checks;
+  }
+
+  jobs.on('mission_task', async (job, { emit }) => {
+    const payload = job.payload || {};
+    const spec = payload.spec && typeof payload.spec === 'object' ? payload.spec : {};
+    const specKind = String(spec.kind || 'code');
+    const goalText = String(spec.goal || spec.title || payload.hint || 'Complete mission task').trim();
+    const hintText = String(payload.hint || spec.hint || '').trim();
+    const language = String(payload.language || 'English');
+    const pid = payload.projectId || job.project_id || null;
+    let project = pid ? projects.get(pid) : null;
+
+    // 1. Initial project creation when Mission starts from General (_general) workspace
+    if (!project) {
+      emit('plan', 'running', 'Creating project for Mission task…');
+      const analysis = localAnalysis(goalText);
+      const plan = enrichPlan(localPlan(goalText, analysis), analysis, goalText);
+      const created = await projects.create({
+        idea: goalText,
+        name: plan.name || analysis.name || String(spec.title || 'New App').slice(0, 60),
+        analysis,
+        plan,
+      });
+      jobs.attachProject(job.id, created.id);
+      await projects.saveMetadata(created, 'requirements.json', analysis).catch(() => {});
+      await projects.saveMetadata(created, 'architecture.json', plan).catch(() => {});
+      await projects.saveMetadata(created, 'user-language.json', { language, source: goalText }).catch(() => {});
+
+      const built = await generateCode({
+        project: projects.get(created.id),
+        analysis,
+        plan,
+        emit,
+        allowFallback: true,
+        langOpts: { message: goalText, fallback: language },
+      });
+
+      const tested = built.tested || {};
+      const browserUnavailable = Boolean(
+        tested.e2e?.evidence?.browserAvailable === false
+        || tested.e2e?.status === 'skipped'
+        || tested.dockerBuild?.e2e?.evidence?.browserAvailable === false
+      );
+      const checks = buildChecksList({
+        staticResult: tested.staticResult,
+        nodeResult: tested.nodeResult,
+        scan: tested.scan,
+        runtime: tested.dockerBuild,
+        browserQaUnavailable: browserUnavailable,
+      });
+      const errors = [];
+      if (tested.staticResult?.status === 'failed') errors.push({ code: 'STATIC_FAILED', message: failSummary(tested.staticResult) });
+      if (tested.nodeResult?.status === 'failed' || tested.nodeResult?.status === 'timeout') errors.push({ code: 'TEST_FAILED', message: tested.nodeResult.error || 'Tests failed' });
+      if ((tested.scan?.critical || 0) > 0) errors.push({ code: 'SECURITY_CRITICAL', message: tested.scan.summary || 'Security issue found' });
+      if (tested.dockerBuild?.status === 'failed') errors.push({ code: 'PREVIEW_FAILED', message: tested.dockerBuild.error || 'Preview failed' });
+      const ok = errors.length === 0;
+      return {
+        status: ok ? 'passed' : 'failed',
+        summary: ok
+          ? `Created app "${created.name}" (${(built.files || []).length} files).`
+          : `Created app "${created.name}", verification found issues: ${errors.map((e) => e.code).join(', ')}`,
+        filesChanged: built.files || [],
+        checks,
+        errors,
+        blocker: null,
+        question: null,
+        projectId: created.id,
+        browserQaUnavailable: browserUnavailable,
+      };
+    }
+
+    const source = projects.sourceDir(project.slug);
+    const existingFiles = await projects.sourceFiles(project).catch(() => []);
+
+    // 2. Final / standalone verification task (runs static, unit tests, security, preview + Browser QA)
+    if (specKind === 'verify') {
+      emit('verify', 'running', 'Running full verification & browser QA…');
+      const staticResult = await runStaticTests(source);
+      const nodeResult = await runNodeTests(source, 45000);
+      const scan = await scanProject(source);
+      const runtime = await runProject(projects.get(project.id), emit);
+
+      let extraBrowserCheck = null;
+      let browserUnavailable = false;
+      if (runtime?.status === 'passed' && runtime?.hostPort) {
+        const qa = await runBrowserAgent({
+          baseUrl: `http://127.0.0.1:${runtime.hostPort}`,
+          artifactsDir: path.join(projects.projectDir(project), 'artifacts'),
+          timeoutMs: 25000,
+        }).catch((err) => ({ ok: true, status: 'NOT_AVAILABLE', error: String(err?.message || err) }));
+        if (qa?.status === 'NOT_AVAILABLE') {
+          browserUnavailable = true;
+          extraBrowserCheck = { name: 'browser_qa', pass: true, skipped: true, reason: qa.error || 'Chromium unavailable' };
+        } else if (qa) {
+          extraBrowserCheck = {
+            name: 'browser_qa',
+            pass: qa.status === 'PASS' || qa.status === 'WARNING',
+            skipped: false,
+            detail: qa.error || qa.status,
+          };
+        }
+      } else {
+        browserUnavailable = true;
+        extraBrowserCheck = { name: 'browser_qa', pass: true, skipped: true, reason: 'Runtime preview unavailable for browser check' };
+      }
+
+      const checks = buildChecksList({ staticResult, nodeResult, scan, runtime, browserQaUnavailable: browserUnavailable, extraBrowserCheck });
+      const errors = [];
+      if (staticResult?.status === 'failed') errors.push({ code: 'STATIC_FAILED', message: failSummary(staticResult) });
+      if (nodeResult?.status === 'failed' || nodeResult?.status === 'timeout') errors.push({ code: 'TEST_FAILED', message: nodeResult.error || 'Unit tests failed' });
+      if ((scan?.critical || 0) > 0) errors.push({ code: 'SECURITY_CRITICAL', message: scan.summary || 'Security issue found' });
+      if (runtime?.status === 'failed') errors.push({ code: 'PREVIEW_FAILED', message: runtime.error || 'Preview failed' });
+      if (extraBrowserCheck && !extraBrowserCheck.pass && !extraBrowserCheck.skipped) {
+        errors.push({ code: 'BROWSER_QA_FAILED', message: extraBrowserCheck.detail || 'Browser QA found errors' });
+      }
+      const ok = errors.length === 0;
+      projects.setStatus(project, ok ? 'READY' : 'FAILED');
+      return {
+        status: ok ? 'passed' : 'failed',
+        summary: ok
+          ? `Verification passed (${checks.filter((c) => c.pass && !c.skipped).map((c) => c.name).join(', ') || 'checks'})${browserUnavailable ? '; Chromium browser QA unavailable' : ''}.`
+          : `Verification failed: ${errors.map((e) => e.message).join(' | ').slice(0, 600)}`,
+        filesChanged: [],
+        checks,
+        errors,
+        blocker: null,
+        question: null,
+        projectId: project.id,
+        browserQaUnavailable: browserUnavailable,
+      };
+    }
+
+    // 3. Scoped code generation or improvement task inside an existing project
+    const beforeSnap = await snapshots.create(project, `before-mission-${payload.taskId || 'task'}`).catch(() => null);
+    let outcomeResult;
+    if (!existingFiles.length) {
+      const analysis = await projects.readMetadata(project, 'requirements.json', null) || localAnalysis(goalText);
+      const plan = await projects.readMetadata(project, 'architecture.json', null) || enrichPlan(localPlan(goalText, analysis), analysis, goalText);
+      const built = await generateCode({
+        project,
+        analysis,
+        plan,
+        emit,
+        allowFallback: true,
+        langOpts: { message: goalText, fallback: language },
+      });
+      outcomeResult = { files: built.files || [], tested: built.tested, explanation: built.next || 'Generated initial files.' };
+    } else {
+      const scopedPrompt = [
+        `[MISSION TASK ${payload.taskId || ''}]`,
+        `Goal: ${goalText}`,
+        hintText ? `Guidance from Evaluator/User: ${hintText}` : '',
+        spec.scope?.allowedPaths?.length ? `Allowed paths: ${spec.scope.allowedPaths.join(', ')}` : '',
+        spec.scope?.forbiddenPaths?.length ? `Forbidden paths (DO NOT modify): ${spec.scope.forbiddenPaths.join(', ')}` : '',
+        Array.isArray(spec.acceptance) && spec.acceptance.length ? `Acceptance:\n- ${spec.acceptance.join('\n- ')}` : '',
+      ].filter(Boolean).join('\n');
+      outcomeResult = await improveProject(project, scopedPrompt, emit, {
+        langOpts: { message: goalText, fallback: language },
+      });
+    }
+
+    const filesChanged = Array.isArray(outcomeResult?.files) ? outcomeResult.files : [];
+    const forbidden = Array.isArray(spec.scope?.forbiddenPaths) ? spec.scope.forbiddenPaths : [];
+    const violated = filesChanged.filter((rel) => forbidden.some((pat) => matchScopeGlob(rel, pat)));
+    if (violated.length) {
+      if (beforeSnap?.id) await snapshots.restore(project, beforeSnap.id).catch(() => {});
+      return {
+        status: 'blocked',
+        summary: `Blocked: attempted to modify forbidden path(s): ${violated.join(', ')}`,
+        filesChanged: [],
+        checks: [],
+        errors: [{ code: 'FORBIDDEN_SCOPE', message: `Forbidden path violation: ${violated.join(', ')}` }],
+        blocker: `Task tried to modify forbidden files: ${violated.join(', ')}. Changes were rolled back.`,
+        question: null,
+        projectId: project.id,
+        browserQaUnavailable: false,
+      };
+    }
+
+    const t = outcomeResult?.tested || {};
+    const runtime = outcomeResult?.runtime || t.runtime || t.runtimeResult || t.dockerBuild || t.preview || null;
+    const browserUnavailable = Boolean(
+      runtime?.e2e?.evidence?.browserAvailable === false
+      || runtime?.e2e?.status === 'skipped'
+      || t.e2e?.evidence?.browserAvailable === false
+    );
+    const checks = buildChecksList({
+      staticResult: t.staticResult,
+      nodeResult: t.nodeResult || t.unitTestResult,
+      scan: t.scan,
+      runtime,
+      browserQaUnavailable: browserUnavailable,
+    });
+    const errors = [];
+    if (t.staticResult?.status === 'failed') errors.push({ code: 'STATIC_FAILED', message: failSummary(t.staticResult) });
+    if ((t.nodeResult || t.unitTestResult)?.status === 'failed') errors.push({ code: 'TEST_FAILED', message: (t.nodeResult || t.unitTestResult).error || 'Tests failed' });
+    if ((t.scan?.critical || 0) > 0) errors.push({ code: 'SECURITY_CRITICAL', message: t.scan.summary || 'Security issue found' });
+    if (runtime?.status === 'failed') errors.push({ code: 'PREVIEW_FAILED', message: runtime.error || 'Preview failed' });
+    if (outcomeResult?.outcome === OUTCOMES.NEEDS_ACTION && !errors.length) {
+      errors.push({ code: 'NEEDS_ACTION', message: outcomeResult.brief || outcomeResult.explanation || 'Task requires user decision' });
+    }
+
+    const ok = errors.length === 0 && outcomeResult?.outcome !== OUTCOMES.NEEDS_ACTION;
+    return {
+      status: ok ? 'passed' : 'failed',
+      summary: redactText(String(outcomeResult?.brief || outcomeResult?.explanation || (ok ? 'Task completed.' : 'Task failed.')).slice(0, 1200)),
+      filesChanged,
+      checks,
+      errors,
+      blocker: null,
+      question: null,
+      projectId: project.id,
+      browserQaUnavailable: browserUnavailable,
+    };
+  });
+
   async function generateCode({ project, analysis, plan, emit, allowFallback = false, langOpts = {} }) {
     projects.setStatus(project, 'BUILDING');
     const dest = projects.sourceDir(project.slug);
@@ -2479,6 +2883,7 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
     let nodeResult = await runNodeTests(source, 45000);
     let attempts = 0;
     let dareAttempts = 0;
+    const seenFailureFingerprints = new Set();
     const dareHistory = await projects.readMetadata(project, 'dare-history.json', []);
     let savedDareHistory = Array.isArray(dareHistory) ? dareHistory : [];
 
@@ -2525,7 +2930,18 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
         }
       }
 
-      if ((staticResult.status !== 'failed' && nodeResult.status !== 'failed') || attempts >= cfg.limits.maxAutoFixes) break;
+      if (staticResult.status !== 'failed' && nodeResult.status !== 'failed') break;
+      const eligibility = assessRepairEligibility({
+        errorText: errText,
+        seenFingerprints: seenFailureFingerprints,
+        attempt: attempts,
+        maxAttempts: cfg.limits.maxAutoFixes,
+      });
+      if (!eligibility.allowAi) {
+        emit('repair', 'done', eligibility.skipReason);
+        break;
+      }
+      if (eligibility.fingerprint) seenFailureFingerprints.add(eligibility.fingerprint);
 
       attempts += 1;
       emit('repair', 'running', `Trying a safe AI fix (${attempts}/${cfg.limits.maxAutoFixes})…`);
@@ -2616,7 +3032,7 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
     }
     emit('preview', 'running', 'Starting a safe preview without host Docker access…');
     let dockerBuild = await runner.run({ sourcePath: source, projectSlug: project.slug, timeout: cfg.limits.sandboxTimeoutSec });
-    if (dockerBuild.status === 'failed' && dockerBuild.e2e?.status === 'failed' && attempts < cfg.limits.maxAutoFixes && hasConfiguredAi(ai, cfg)) {
+    if (dockerBuild.status === 'failed' && dockerBuild.e2e?.status === 'failed' && hasConfiguredAi(ai, cfg)) {
       const ev = dockerBuild.e2e?.evidence || {};
       const critReqs = Array.isArray(ev.criticalRequests) ? ev.criticalRequests : (ev.failedRequests || []);
       const stderrTail = redactText(String(dockerBuild.diagnosticLogs?.stderrTail || dockerBuild.stderr || '')).trim().slice(-1800);
@@ -2629,45 +3045,69 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
         stderrTail ? `Server STDERR tail:\n${stderrTail}` : '',
         stdoutTail ? `Server STDOUT tail:\n${stdoutTail}` : '',
       ].filter(Boolean).join('\n');
-      attempts += 1;
-      emit('repair', 'running', `Live preview found browser errors — applying targeted fix (${attempts}/${cfg.limits.maxAutoFixes})…`);
-      const relevant = await collectRelevant(source);
-      let checkpoint = null;
-      try {
-        const r = await ai.completeJson({
-          task: 'DEBUGGING',
-          system: SYSTEM,
-          prompt: `${patchPrompt(project, browserEvidence, relevant)}\nFix only the browser/API runtime error observed during live preview.`,
-          projectId: project.id,
-        });
-        if (r.json?.files?.length) {
-          checkpoint = await applySafeAiPatch({ sourceDir: source, files: r.json.files, project, snapshots, reason: `before-e2e-fix-${attempts}` });
-          if (!(/made-by\.png/i.test(browserEvidence) && /\b404\b/.test(browserEvidence))) {
-            await stampMadeBy(source, cfg);
+      const e2eGuard = assessRepairEligibility({
+        errorText: browserEvidence,
+        seenFingerprints: seenFailureFingerprints,
+        attempt: attempts,
+        maxAttempts: cfg.limits.maxAutoFixes,
+      });
+      if (!e2eGuard.allowAi) {
+        emit('repair', 'done', e2eGuard.skipReason);
+      } else {
+        if (e2eGuard.fingerprint) seenFailureFingerprints.add(e2eGuard.fingerprint);
+        attempts += 1;
+        emit('repair', 'running', `Live preview found browser errors — applying targeted fix (${attempts}/${cfg.limits.maxAutoFixes})…`);
+        const relevant = await collectRelevant(source);
+        let checkpoint = null;
+        try {
+          const r = await ai.completeJson({
+            task: 'DEBUGGING',
+            system: SYSTEM,
+            prompt: `${patchPrompt(project, browserEvidence, relevant)}\nFix only the browser/API runtime error observed during live preview.`,
+            projectId: project.id,
+          });
+          if (r.json?.files?.length) {
+            checkpoint = await applySafeAiPatch({ sourceDir: source, files: r.json.files, project, snapshots, reason: `before-e2e-fix-${attempts}` });
+            if (!(/made-by\.png/i.test(browserEvidence) && /\b404\b/.test(browserEvidence))) {
+              await stampMadeBy(source, cfg);
+            }
+            const nextStatic = await runStaticTests(source);
+            const nextNode = await runNodeTests(source, 45000);
+            const nextScan = await scanProject(source);
+            const nextPreview = await runner.run({ sourcePath: source, projectSlug: project.slug, timeout: cfg.limits.sandboxTimeoutSec });
+            if (nextPreview.status === 'passed' && nextStatic.status !== 'failed' && nextNode.status !== 'failed' && nextScan.critical === 0) {
+              staticResult = nextStatic;
+              nodeResult = nextNode;
+              scan = nextScan;
+              dockerBuild = nextPreview;
+              emit('repair', 'done', '✓ Targeted browser fix verified in live preview.');
+            } else if (checkpoint?.snapshot?.id) {
+              await snapshots.restore(project, checkpoint.snapshot.id).catch(() => {});
+            }
           }
-          const nextStatic = await runStaticTests(source);
-          const nextNode = await runNodeTests(source, 45000);
-          const nextScan = await scanProject(source);
-          const nextPreview = await runner.run({ sourcePath: source, projectSlug: project.slug, timeout: cfg.limits.sandboxTimeoutSec });
-          if (nextPreview.status === 'passed' && nextStatic.status !== 'failed' && nextNode.status !== 'failed' && nextScan.critical === 0) {
-            staticResult = nextStatic;
-            nodeResult = nextNode;
-            scan = nextScan;
-            dockerBuild = nextPreview;
-            emit('repair', 'done', '✓ Targeted browser fix verified in live preview.');
-          } else if (checkpoint?.snapshot?.id) {
-            await snapshots.restore(project, checkpoint.snapshot.id).catch(() => {});
+        } catch (err) {
+          if (checkpoint?.snapshot?.id) await snapshots.restore(project, checkpoint.snapshot.id).catch(() => {});
+          const code = err?.code || classifyError(err);
+          if (['AI_RATE_LIMIT', 'AI_AUTH', 'AI_QUOTA', 'AI_NO_KEY'].includes(code)) {
+            emit('repair', 'failed', friendlyAiError(err));
           }
-        }
-      } catch (err) {
-        if (checkpoint?.snapshot?.id) await snapshots.restore(project, checkpoint.snapshot.id).catch(() => {});
-        const code = err?.code || classifyError(err);
-        if (['AI_RATE_LIMIT', 'AI_AUTH', 'AI_QUOTA', 'AI_NO_KEY'].includes(code)) {
-          emit('repair', 'failed', friendlyAiError(err));
         }
       }
     }
     const imageFile = null;
+    const normalizedFindings = collectNormalizedFindings({
+      stage: 'test',
+      staticResult,
+      nodeResult,
+      scan,
+      runtime: dockerBuild,
+      e2e: dockerBuild?.e2e || null,
+    });
+    await projects.saveMetadata(project, 'diagnosis-findings.json', {
+      stage: 'test',
+      at: new Date().toISOString(),
+      findings: normalizedFindings,
+    }).catch(() => {});
     const verificationSummary = buildVerificationSummary({
       staticResult,
       unitTestResult: nodeResult,
@@ -2692,6 +3132,7 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
       e2e: dockerBuild.e2e || null,
       testPlan,
       verificationSummary,
+      findings: normalizedFindings,
       imageFile,
       securityRepair,
     });
@@ -2719,6 +3160,7 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
       e2e: dockerBuild.e2e || null,
       testPlan,
       verificationSummary,
+      findings: normalizedFindings,
       imageFile,
       autoFixes: attempts,
       securityRepair,
@@ -3065,6 +3507,7 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
     let correction = 0;
     let lastRootCause = '';
     const attemptHistory = [];
+    const seenFailureFingerprints = new Set();
     let liveRetryImages = [];
     let initialCheckpoint = null;
     let lastLiveRuntime = runtimeState?.status ? runtimeState : null;
@@ -3334,7 +3777,15 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
         const ev = runtime?.e2e?.evidence || {};
         liveRetryImages = [ev.afterDataUrl, ev.beforeDataUrl].filter(Boolean).slice(0, 2);
 
-        if (correction < maxCorrections && aiReady) {
+        const retryGuard = assessRepairEligibility({
+          errorText: failureEvidence,
+          seenFingerprints: seenFailureFingerprints,
+          attempt: correction,
+          maxAttempts: maxCorrections,
+        });
+        if (retryGuard.fingerprint) seenFailureFingerprints.add(retryGuard.fingerprint);
+
+        if (correction < maxCorrections && aiReady && retryGuard.allowAi) {
           correction += 1;
           if (regressed && patchCheckpoint?.snapshot?.id) {
             await snapshots.restore(project, patchCheckpoint.snapshot.id).catch(() => {});
@@ -3352,21 +3803,33 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
           continue;
         }
 
-        // Exhausted or no AI available: restore clean checkpoint before returning honest alternatives.
+        // Exhausted, ENV_*, duplicate fingerprint, or no AI available: restore clean checkpoint before returning honest alternatives.
         const rollbackSnap = initialCheckpoint || patchCheckpoint?.snapshot || snapshots.list(project.id)[0];
         if (rollbackSnap?.id) await snapshots.restore(project, rollbackSnap.id).catch(() => {});
-        emit('rollback', 'done', language === 'Vietnamese'
+        const stopMsg = !retryGuard.allowAi && (retryGuard.isEnvFailure || retryGuard.duplicate)
+          ? retryGuard.skipReason
+          : null;
+        emit('rollback', 'done', stopMsg || (language === 'Vietnamese'
           ? (aiReady
             ? 'Đã thử hết lượt sửa và kiểm tra thực tế; hoàn tác về điểm lưu an toàn.'
             : 'Không có AI để sửa tiếp; đã hoàn tác về điểm lưu an toàn.')
           : (aiReady
             ? 'Automatic verify-and-repair attempts reached limit; safe checkpoint restored.'
-            : 'No AI available to continue fixing; safe checkpoint restored.'));
+            : 'No AI available to continue fixing; safe checkpoint restored.')));
         await projects.saveMetadata(project, 'action-guard.json', { ...nextRepeatState(guard, problemFingerprint), acceptanceAttempted: true, exhausted: true });
         const restored = await inspectOnly(project, emit);
         const finalRuntime = runtime || lastLiveRuntime;
         const cleanFailedRuntime = finalRuntime ? sanitizeRuntimeForMeta(finalRuntime) : null;
         const finalAcceptance = acceptanceEval || lastAcceptanceEval;
+        const rolledBackFindings = collectNormalizedFindings({
+          stage: 'improve',
+          staticResult: restored.staticResult,
+          nodeResult: restored.nodeResult,
+          scan: restored.scan,
+          runtime: cleanFailedRuntime,
+          e2e: cleanFailedRuntime?.e2e || null,
+        });
+        await projects.saveMetadata(project, 'diagnosis-findings.json', { stage: 'improve', at: new Date().toISOString(), findings: rolledBackFindings }).catch(() => {});
         const rolledBackTested = {
           staticResult: restored.staticResult,
           unitTestResult: restored.nodeResult,
@@ -3378,13 +3841,14 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
           e2e: cleanFailedRuntime?.e2e || null,
           browserResult: cleanFailedRuntime?.e2e || null,
           acceptanceResult: finalAcceptance || null,
+          findings: rolledBackFindings,
         };
         const verificationSummary = buildVerificationSummary(rolledBackTested);
         const alternatives = await buildOptimalAlternatives({
           feedback,
           evaluation: finalAcceptance,
           attempts: correction + 1,
-          lastFailure: failureEvidence,
+          lastFailure: stopMsg || failureEvidence,
           language,
           ai,
           project,
@@ -3395,7 +3859,7 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
           await saveTaskCheckpoint(projects, project, taskCtx).catch(() => {});
         } catch {}
         const mapped = mapPatchResult({ rolledBack: true });
-        const brief = outcomeBrief(mapped, language, { detail: failureEvidence.slice(0, 500) });
+        const brief = outcomeBrief(mapped, language, { detail: (stopMsg || failureEvidence).slice(0, 500) });
         const altMsg = formatAlternativesMessage(alternatives, language);
         const fullBrief = [brief.message, finalAcceptance?.summaryText || '', altMsg].filter(Boolean).join('\n\n');
         return {
@@ -3405,6 +3869,7 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
           brief: fullBrief,
           files: [],
           tested: rolledBackTested,
+          findings: rolledBackFindings,
           runtime: null,
           acceptance: finalAcceptance,
           verificationSummary,
@@ -3444,6 +3909,15 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
         solohostFiles = await loadSoloHostFilesForUi(source).catch(() => null);
         if (solohostFiles) emit('package', 'done', 'SoloHost install files updated — copy from the card below.');
       }
+      const normalizedFindings = collectNormalizedFindings({
+        stage: 'improve',
+        staticResult: afterStatic,
+        nodeResult: afterNode,
+        scan: afterScan,
+        runtime,
+        e2e: runtime?.e2e || null,
+      });
+      await projects.saveMetadata(project, 'diagnosis-findings.json', { stage: 'improve', at: new Date().toISOString(), findings: normalizedFindings }).catch(() => {});
       const verificationSummary = buildVerificationSummary({
         ...tested,
         runtime,
@@ -3455,7 +3929,7 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
       } catch {}
       return {
         feedback, rootCause: lastRootCause, explanation: r.json.explanation || '', brief: briefText,
-        files: r.json.files.map((f) => f.path), created: patchReq.created || [], tested, runtime: sanitizeRuntimeForMeta(runtime),
+        files: r.json.files.map((f) => f.path), created: patchReq.created || [], tested: { ...tested, findings: normalizedFindings }, findings: normalizedFindings, runtime: sanitizeRuntimeForMeta(runtime),
         acceptance: acceptanceEval,
         verificationSummary,
         outcome: mapped.outcome, outcomeInfo: brief, attempts: correction + 1,

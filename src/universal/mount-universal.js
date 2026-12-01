@@ -33,7 +33,7 @@ function resolveLibRoot() {
   throw new Error('Universal AI modules not found under src/lib or lib.');
 }
 
-export function mountUniversalModules(app, { cfg, log, builderAI = null } = {}) {
+export function mountUniversalModules(app, { cfg, log, builderAI = null, panel = null } = {}) {
   const libRoot = resolveLibRoot();
   const { createAIService } = require(path.join(libRoot, 'ai-module', 'ai-service.cjs'));
   const { mountAIRoutes } = require(path.join(libRoot, 'ai-module', 'routes.cjs'));
@@ -59,7 +59,7 @@ export function mountUniversalModules(app, { cfg, log, builderAI = null } = {}) 
     },
   });
 
-  mountAIRoutes(app, ai, { builderAI, adapter });
+  mountAIRoutes(app, ai, { builderAI, adapter, panel });
 
   const fbOpts = {
     appId: cfg?.feedbackHub?.appId || process.env.FEEDBACK_APP_ID || SHFH_DEFAULTS.appId,

@@ -25,6 +25,114 @@ export function isSecretName(name) {
   return /PASSWORD|SECRET|TOKEN|API_KEY|PRIVATE|CREDENTIAL|MASTER_KEY/i.test(String(name || ''));
 }
 
+function explainVar(name, cls, secret, defaultValue, customDesc) {
+  const u = String(name || '').toUpperCase();
+  const defText = defaultValue != null && String(defaultValue) !== '' ? String(defaultValue) : null;
+
+  if (cls === 'auth' || /PASSWORD|PASSCODE|LOGIN|ADMIN/.test(u)) {
+    return {
+      what: {
+        en: customDesc || 'Password or login credential used to unlock admin/app access.',
+        vi: customDesc || 'Mật khẩu hoặc thông tin đăng nhập để bảo vệ quyền truy cập ứng dụng.',
+      },
+      expectedValue: {
+        en: defText ? `A strong password (min 8 chars). Leave blank to keep/use default (${defText}).` : 'A strong password (min 8 chars). Leave blank if optional or set on first launch.',
+        vi: defText ? `Chuỗi mật khẩu bảo mật (từ 8 ký tự). Bỏ trống để dùng mặc định (${defText}).` : 'Chuỗi mật khẩu bảo mật (từ 8 ký tự). Có thể bỏ trống nếu ứng dụng tự tạo mặc định.',
+      },
+      example: defText || 'MyStrongPass#2026',
+    };
+  }
+  if (cls === 'credential' || /API_KEY|TOKEN|SECRET|PRIVATE_KEY|MASTER_KEY/.test(u)) {
+    return {
+      what: {
+        en: customDesc || 'Secret API key or token for external service / signing.',
+        vi: customDesc || 'Khóa API hoặc token bí mật để kết nối dịch vụ ngoài / mã hóa phiên.',
+      },
+      expectedValue: {
+        en: 'Paste the secret key/token issued by the provider (or keep prompt so you enter it safely at launch).',
+        vi: 'Dán API key / token lấy từ dịch vụ ngoài (nên để Khai báo khi bật app để bảo mật).',
+      },
+      example: 'sk-...',
+    };
+  }
+  if (/DATABASE|DB_|SQLITE|REDIS|MONGO|POSTGRES/.test(u)) {
+    return {
+      what: {
+        en: customDesc || 'Database connection string or local storage path.',
+        vi: customDesc || 'Địa chỉ kết nối cơ sở dữ liệu hoặc đường dẫn lưu tệp dữ liệu.',
+      },
+      expectedValue: {
+        en: defText ? `Connection URL or file path (default: ${defText}).` : 'URL (e.g. sqlite:///app/data/app.db) or file path.',
+        vi: defText ? `Đường dẫn tệp hoặc URL cơ sở dữ liệu (mặc định: ${defText}).` : 'URL hoặc đường dẫn tệp dữ liệu (ví dụ: /app/data/app.db).',
+      },
+      example: defText || '/app/data/app.db',
+    };
+  }
+  if (/^(ENABLE|DISABLE)_/.test(u) || /FEATURE|FLAG|DEBUG/.test(u)) {
+    return {
+      what: {
+        en: customDesc || 'Feature switch turning an app capability on or off.',
+        vi: customDesc || 'Công tắc bật hoặc tắt một tính năng của ứng dụng.',
+      },
+      expectedValue: {
+        en: `Boolean flag: "true" or "false"${defText ? ` (default: ${defText})` : ''}.`,
+        vi: `Giá trị "true" (bật) hoặc "false" (tắt)${defText ? ` (mặc định: ${defText})` : ''}.`,
+      },
+      example: defText || 'false',
+    };
+  }
+  if (/MODEL|PROVIDER/.test(u)) {
+    return {
+      what: {
+        en: customDesc || 'AI model or service provider name used by the app.',
+        vi: customDesc || 'Tên nhà cung cấp hoặc model AI mặc định mà ứng dụng sử dụng.',
+      },
+      expectedValue: {
+        en: defText ? `Provider/model ID (default: ${defText}).` : 'Provider or model name (e.g. gemini-2.5-flash).',
+        vi: defText ? `Tên provider/model (mặc định: ${defText}).` : 'Tên provider/model hợp lệ (ví dụ: gemini-2.5-flash).',
+      },
+      example: defText || 'gemini-2.5-flash',
+    };
+  }
+  if (/URL|DOMAIN|ORIGIN|WEBHOOK|ENDPOINT/.test(u)) {
+    return {
+      what: {
+        en: customDesc || 'Public web address or external endpoint URL.',
+        vi: customDesc || 'Địa chỉ web công khai hoặc đường dẫn API/Webhook liên kết.',
+      },
+      expectedValue: {
+        en: defText ? `Full HTTP/HTTPS URL (default: ${defText}).` : 'Full URL starting with http:// or https://.',
+        vi: defText ? `Địa chỉ bắt đầu bằng http:// hoặc https:// (mặc định: ${defText}).` : 'URL đầy đủ bắt đầu bằng http:// hoặc https://.',
+      },
+      example: defText || 'http://127.0.0.1:8080',
+    };
+  }
+  if (/TIMEOUT|LIMIT|INTERVAL|RATE|TTL|PORT|RETRY|CONCURRENT|MAX_/.test(u)) {
+    return {
+      what: {
+        en: customDesc || 'Numeric performance limit, timeout (ms/s), or port.',
+        vi: customDesc || 'Thông số số học điều chỉnh giới hạn, thời gian chờ hoặc cổng kết nối.',
+      },
+      expectedValue: {
+        en: defText ? `Positive integer (default: ${defText}).` : 'Positive integer number.',
+        vi: defText ? `Số nguyên dương (mặc định: ${defText}).` : 'Số nguyên dương (ví dụ: 30000).',
+      },
+      example: defText || '30000',
+    };
+  }
+  return {
+    what: {
+      en: customDesc || `Application configuration for ${humanize(name)}.`,
+      vi: customDesc || `Tham số cấu hình cho ${humanize(name)}.`,
+    },
+    expectedValue: {
+      en: defText ? `Text/value (default: ${defText}).` : 'Text value; leave default if unsure.',
+      vi: defText ? `Giá trị văn bản (mặc định: ${defText}).` : 'Giá trị chuỗi/cài đặt; giữ mặc định nếu chưa cần đổi.',
+    },
+    example: defText || 'default',
+  };
+}
+
 export function inventoryFields(envVars = [], extras = {}) {
   const defaults = extras.defaults || {};
   const descriptions = extras.descriptions || {};
@@ -33,6 +141,8 @@ export function inventoryFields(envVars = [], extras = {}) {
     const secret = isSecretName(name);
     const defaultValue = defaults[name] ?? null;
     const core = cls === 'credential' && (defaultValue == null || defaultValue === '');
+    const customDesc = descriptions[name] || '';
+    const note = explainVar(name, cls, secret, defaultValue, customDesc);
     return {
       name,
       class: cls,
@@ -40,7 +150,10 @@ export function inventoryFields(envVars = [], extras = {}) {
       core: !!core,
       required: cls === 'auth',
       defaultValue,
-      description: descriptions[name] || humanize(name),
+      description: customDesc || humanize(name),
+      what: note.what,
+      expectedValue: note.expectedValue,
+      example: note.example,
       source: extras.sources?.[name] || 'compose',
       confidence: 'heuristic',
     };

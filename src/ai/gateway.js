@@ -27,6 +27,7 @@ const TASK_PREFERENCE = {
   IDEA_ANALYSIS: 'strong', PRODUCT_PLANNING: 'strong', ARCHITECTURE: 'strong', CODING: 'strong',
   CODE_REVIEW: 'fast', DEBUGGING: 'strong', SECURITY: 'fast', TEST_GENERATION: 'fast',
   DOCUMENTATION: 'fast', RELEASE_NOTES: 'fast', USER_CHAT: 'fast',
+  PANEL_PLANNING: 'strong', PANEL_EVAL: 'fast', PANEL_CHAT: 'fast',
 };
 export { TASK_PREFERENCE };
 
@@ -80,7 +81,7 @@ export class AIGateway {
 
   providerByName(name) { return name === 'deepseek' ? this.deepseek : this.gemini; }
 
-  async complete({ task, prompt, system, json = false, projectId = null, images = [], modelRef = '', signal = null, timeoutMs = 0, cancelSignal = null }) {
+  async complete({ task, prompt, system, json = false, projectId = null, images = [], modelRef = '', explicitModel = false, signal = null, timeoutMs = 0, cancelSignal = null }) {
     const rule = actionRule(task);
     const systemWithTask = applyTaskContextToSystem(system || '');
     const safeSystem = rule ? `${systemWithTask}\n\n${rule}`.trim() : systemWithTask.trim();
@@ -90,9 +91,9 @@ export class AIGateway {
     // the Builder (e.g. DeepSeek "Insufficient Balance" while a Gemini key is configured).
     let routed;
     try {
-      routed = await this.hub.execute({ task, prompt: safePrompt, system: safeSystem, json, images, modelRef, signal, timeoutMs, cancelSignal });
+      routed = await this.hub.execute({ task, prompt: safePrompt, system: safeSystem, json, images, modelRef, explicitModel, signal, timeoutMs, cancelSignal });
     } catch (err) {
-      routed = await this.legacySafetyNet(err, { prompt: safePrompt, system: safeSystem, json, images, modelRef, signal, timeoutMs, cancelSignal });
+      routed = await this.legacySafetyNet(err, { prompt: safePrompt, system: safeSystem, json, images, modelRef: explicitModel ? (modelRef || 'explicit') : modelRef, signal, timeoutMs, cancelSignal });
       if (!routed) throw err;
     }
     this.record({ projectId, task, provider: routed.provider, model: routed.model, success: 1, durationMs: routed.durationMs, tokens: routed.tokens, error: null });
@@ -133,7 +134,7 @@ export class AIGateway {
    */
   async completeJson(opts) {
     const selected = this.hub?.selectedModels?.() || [];
-    if (selected.length >= 2 && ['CODING', 'DEBUGGING', 'CODE_REVIEW'].includes(opts?.task)) {
+    if (!opts?.explicitModel && selected.length >= 2 && ['CODING', 'DEBUGGING', 'CODE_REVIEW'].includes(opts?.task)) {
       return this.completeSelectedPair(opts, selected.slice(0, 2));
     }
     return clientCallJson(this, { ...opts, output: 'json' });

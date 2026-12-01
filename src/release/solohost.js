@@ -504,9 +504,10 @@ export function stripOmittedEnvLinesFromCompose(composeText, omitNames = new Set
   let text = String(composeText || '');
   for (const name of omitNames) {
     if (!name) continue;
-    const reLine = new RegExp(String.raw`^\s*[A-Za-z_][A-Za-z0-9_]*:\s*\$\{` + name + String.raw`(?::-[^}]*)?\}\s*$\n?`, 'gm');
+    const escaped = String(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const reLine = new RegExp(`^\\s*[A-Za-z_][A-Za-z0-9_]*:\\s*["']?\\$\\{${escaped}(?::-[^}]*)?\\}["']?\\s*$\\n?`, 'gm');
     text = text.replace(reLine, '');
-    const reList = new RegExp(String.raw`^\s*-\s*[A-Za-z_][A-Za-z0-9_]*=\$\{` + name + String.raw`(?::-[^}]*)?\}\s*$\n?`, 'gm');
+    const reList = new RegExp(`^\\s*-\\s*[A-Za-z_][A-Za-z0-9_]*=["']?\\$\\{${escaped}(?::-[^}]*)?\\}["']?\\s*$\\n?`, 'gm');
     text = text.replace(reList, '');
   }
   return text;

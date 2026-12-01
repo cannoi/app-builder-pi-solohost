@@ -14,7 +14,10 @@ const failIds = (r) => new Set((r?.steps || []).filter((s) => isBlocking(s.statu
 const keyOf = (r) => collectFindings(r).filter((f) => isBlocking(f.status)).map((f) => `${f.step}|${f.kind}|${f.file}|${f.line}`).sort().join(';');
 const envOnly = (r) => {
   const fails = (r?.steps || []).filter((s) => isBlocking(s.status) && s.id !== 'report');
-  return fails.length > 0 && fails.every((s) => s.status === STATUS.TIMEOUT || /^ENV_/.test(s.evidence?.classification?.class || s.evidence?.class || ''));
+  return fails.length > 0 && fails.every((s) => {
+    const cls = s.evidence?.classification?.class || s.evidence?.class || '';
+    return s.status === STATUS.TIMEOUT || /^ENV_/.test(cls) || s.evidence?.classification?.aiRepair === false;
+  });
 };
 
 /**
