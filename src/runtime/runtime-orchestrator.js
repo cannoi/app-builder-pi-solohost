@@ -7,7 +7,7 @@
  *   A. STATIC WEB
  *   B. NODE.JS (Express / Fastify / Koa / plain)
  *   C. VITE FRONTEND (React / Vue / Vanilla)
- *   D. SSR / FRAMEWORK (Next / Nuxt / TanStack — limited / prefer Publish)
+ *   D. SSR / FRAMEWORK (Next / Nuxt limited; TanStack + Vite dev is previewable)
  *   E. CONTAINER-ONLY APPLICATION (Docker is not available in preview → honest preview_limited)
  *   F. OTHER LANGUAGES (Python / PHP / Go / Java — native when the toolchain exists)
  */
@@ -91,6 +91,7 @@ export async function detectRuntimeProfile(sourceDir) {
   const staticCandidateDirs = ['public', 'www', 'static', 'dist', 'build', 'out', 'client/dist', 'frontend/dist', 'web/dist'];
   const staticSubDir = staticCandidateDirs.find((d) => files.has(`${d}/index.html`)) || null;
   const hasIndex = hasExact('index.html') || Boolean(staticSubDir);
+  const tanstackViteDev = signals.includes('tanstack') && signals.includes('vite') && Boolean(scripts.dev);
   if (hasIndex && !signals.includes('vite') && !signals.includes('next')) signals.push('static-html');
   if (hasIndex && has(/\.js$/)) signals.push('static-js');
   if (dockerfile) signals.push('dockerfile');
@@ -121,7 +122,7 @@ export async function detectRuntimeProfile(sourceDir) {
   let profile = null;
 
   // D. SSR / heavy frameworks — limited native support unless static export out/index.html is already present
-  if ((signals.includes('next') || signals.includes('nuxt') || signals.includes('tanstack')) && !hasExact('out/index.html')) {
+  if ((signals.includes('next') || signals.includes('nuxt') || (signals.includes('tanstack') && !tanstackViteDev)) && !hasExact('out/index.html')) {
     const fw = signals.includes('next') ? 'next' : signals.includes('nuxt') ? 'nuxt' : 'tanstack';
     profile = {
       runtime_id: 'ssr-framework',
@@ -147,7 +148,7 @@ export async function detectRuntimeProfile(sourceDir) {
   }
   // C. Vite frontend (React / Vue / Vanilla)
   else if (signals.includes('vite')) {
-    const fw = signals.includes('react') ? 'react-vite' : signals.includes('vue') ? 'vue-vite' : 'vite';
+    const fw = deps['@tanstack/react-start'] ? 'tanstack-start' : signals.includes('react') ? 'react-vite' : signals.includes('vue') ? 'vue-vite' : 'vite';
     profile = {
       runtime_id: 'vite-frontend',
       framework: fw,
@@ -164,8 +165,8 @@ export async function detectRuntimeProfile(sourceDir) {
       package_manager: packageManager,
       signals,
       guidance: {
-        en: `Vite (${fw}) detected. Native Preview will install deps and start the Vite dev server.`,
-        vi: `Phát hiện Vite (${fw}). Native Preview sẽ cài dependency và khởi động Vite dev server.`,
+        en: `${fw} detected. Native Preview will install dependencies and start the Vite dev server.`,
+        vi: `Phát hiện ${fw}. Xem thử sẽ cài dependency và khởi động Vite dev server.`,
       },
     };
   }
@@ -220,7 +221,8 @@ export async function detectRuntimeProfile(sourceDir) {
     };
   }
   // F. Other languages (Python / PHP / Go / Java — runnable locally when toolchain exists)
-  else if (signals.includes('python') || signals.includes('php') || signals.includes('go') || signals.includes('java')) {
+  else if ((signals.includes('python') || signals.includes('php') || signals.includes('go') || signals.includes('java'))
+    && !signals.includes('dockerfile') && !signals.includes('compose')) {
     const lang = signals.find((s2) => ['python', 'php', 'go', 'java'].includes(s2));
     profile = otherLanguageProfile(lang, files, { package_manager: packageManager, signals, build_command: null, output_directory: null, install_command: null });
   }

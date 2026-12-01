@@ -379,7 +379,6 @@ function page(title, body, project) {
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
 <style>body{font-family:system-ui;background:#0e1116;color:#e8eef6;margin:0;padding:32px}a{color:#8b7cff}</style>
 </head><body><h1>${title}</h1><p>${body}</p><p><a href="${home}">← Back to App Builder</a></p>
-<script>setTimeout(function(){ location.replace(${JSON.stringify(home)}); }, 6000);</script>
 </body></html>`;
 }
 

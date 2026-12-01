@@ -52,6 +52,24 @@ describe('Runtime Orchestrator', () => {
     });
   });
 
+  it('supports TanStack Start through its Vite dev server', async () => {
+    await withTemp({
+      'package.json': JSON.stringify({
+        name: 'tanstack-web',
+        scripts: { dev: 'vite dev --host 0.0.0.0', build: 'vite build' },
+        dependencies: { '@tanstack/react-start': '^1', react: '^19', 'react-dom': '^19', vite: '^8' },
+      }),
+      'vite.config.ts': 'export default {}',
+    }, async (dir) => {
+      const p = await detectRuntimeProfile(dir);
+      assert.equal(p.runtime_id, 'vite-frontend');
+      assert.equal(p.framework, 'tanstack-start');
+      assert.equal(p.preview_supported, true);
+      assert.equal(p.expected_port, null);
+      assert.ok(p.install_command.includes('--include=dev'));
+    });
+  });
+
   it('detects Express Node app', async () => {
     await withTemp({
       'package.json': JSON.stringify({

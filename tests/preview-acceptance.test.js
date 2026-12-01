@@ -156,6 +156,30 @@ require('http').createServer((q,s)=>{s.setHeader('content-type','text/html');s.e
   assert.match(await (await get(r.hostPort, '/')).text(), /react app/);
 });
 
+test('E2. TanStack Start uses the supported Vite preview path', async () => {
+  const root = mk({
+    'vendor/vite/package.json': { name: 'vite', version: '5.0.0', bin: { vite: 'cli.js' } },
+    'vendor/vite/cli.js': `#!/usr/bin/env node
+const a=process.argv.slice(2);const port=+a[a.indexOf('--port')+1];
+if(!a.includes('--strictPort')||a[a.indexOf('--host')+1]!=='127.0.0.1'){console.error('bad flags',a);process.exit(2)}
+require('http').createServer((q,s)=>{s.setHeader('content-type','text/html');s.end('<div id=root>tanstack app</div>')}).listen(port,'127.0.0.1',()=>console.log('  Local:   http://localhost:'+port+'/'));`,
+    'vendor/tanstack-start/package.json': { name: '@tanstack/react-start', version: '1.0.0', main: 'index.js' },
+    'vendor/tanstack-start/index.js': 'module.exports = {};',
+    'package.json': {
+      name: 'tanstack-web',
+      version: '1.0.0',
+      scripts: { dev: 'vite dev' },
+      dependencies: { '@tanstack/react-start': 'file:./vendor/tanstack-start' },
+      devDependencies: { vite: 'file:./vendor/vite' },
+    },
+    'vite.config.ts': 'export default {}',
+  });
+  const r = await preview.run({ sourcePath: root, projectSlug: 'acc-tanstack', timeout: 60 });
+  assert.equal(r.status, 'passed', r.error);
+  assert.equal(r.runtimeProfile.framework, 'tanstack-start');
+  assert.match(await (await get(r.hostPort, '/')).text(), /tanstack app/);
+});
+
 // ───────────────────────── F. Multiple previews ─────────────────────────
 test('F. two previews start together, never share a port, stopping one leaves the other running', async () => {
   const [a, b] = [mk({ 'index.html': 'A' }), mk({ 'index.html': 'B' })];

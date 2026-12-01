@@ -74,6 +74,25 @@ test('a preview handler whose returned promise rejects still returns a real HTTP
   });
 });
 
+test('an unavailable app remains inside Preview instead of redirecting back to Builder', async () => {
+  const project = { id: 'preview-project', slug: 'some-app' };
+  const preview = createPreviewHandler({
+    projects: {
+      get: () => project,
+      list: () => [project],
+      readMetadata: async () => ({}),
+      sourceDir: () => '/missing-preview-source',
+    },
+  });
+  await withServer(preview, async (port) => {
+    const res = await get(port, '/preview/some-app/__app__/');
+    assert.equal(res.status, 503);
+    assert.match(res.body, /App is not running/);
+    assert.match(res.body, /Back to App Builder/);
+    assert.doesNotMatch(res.body, /location\.replace/);
+  });
+});
+
 test('a normal API route error is still handled as JSON (unrelated behavior is unchanged)', async () => {
   const app = createApp();
   app.get('/api/boom', () => { throw new Error('boom'); });
