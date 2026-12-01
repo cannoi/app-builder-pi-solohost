@@ -82,8 +82,13 @@ jobs:
             i=$((i+1))
           done
           echo "Smoke-testing the image with its declared default runtime user."
-          docker run -d --rm --name paf-smoke -e NODE_ENV=production -e PORT="${PORTS[0]}" "${RUN_ARGS[@]}" "${IMAGE}" >/dev/null
-          trap 'docker logs paf-smoke 2>/dev/null || true; docker stop paf-smoke >/dev/null 2>&1 || true' EXIT
+          cleanup_smoke() {
+            local exit_code=$?
+            if [[ "$exit_code" -ne 0 ]]; then docker logs paf-smoke 2>/dev/null || true; fi
+            docker rm -f paf-smoke >/dev/null 2>&1 || true
+          }
+          trap cleanup_smoke EXIT
+          docker run -d --name paf-smoke -e NODE_ENV=production -e PORT="${PORTS[0]}" "${RUN_ARGS[@]}" "${IMAGE}" >/dev/null
 
           for i in {1..45}; do
             j=0
@@ -97,13 +102,11 @@ jobs:
             done
             if ! docker inspect -f '{{.State.Running}}' paf-smoke 2>/dev/null | grep -q true; then
               echo 'Container exited before smoke test passed.'
-              docker logs paf-smoke 2>/dev/null || true
               exit 1
             fi
             sleep 2
           done
           echo 'Container did not become reachable on any detected/common web port within 90 seconds.'
-          docker logs paf-smoke 2>/dev/null || true
           exit 1
 
       - name: Push tested image

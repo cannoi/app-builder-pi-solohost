@@ -61,6 +61,7 @@ test('PanelDispatcher completes auto loop, reports Browser QA unavailable cleanl
   };
 
   let t1Calls = 0;
+  let retryPayload = null;
   const jobs = createStubJobs({
     handler: async (_job, payload) => {
       if (payload.taskId === 't1') {
@@ -73,6 +74,7 @@ test('PanelDispatcher completes auto loop, reports Browser QA unavailable cleanl
             errors: [{ code: 'TEST_ERR', message: 'Assertion mismatch' }],
           };
         }
+        retryPayload = payload;
         return {
           status: 'passed',
           filesChanged: ['a.js'],
@@ -123,6 +125,10 @@ test('PanelDispatcher completes auto loop, reports Browser QA unavailable cleanl
   const final = svc.store.getMission(m.id);
   assert.equal(final.status, 'done');
   assert.equal(t1Calls, 2);
+  assert.deepEqual(retryPayload.previousFailureEvidence.errors, [
+    { code: 'TEST_ERR', message: 'Assertion mismatch' },
+  ]);
+  assert.equal(retryPayload.previousFailureEvidence.failedChecks[0].name, 'unit');
   assert.ok(final.events.some((e) => e.kind === 'mission_done' && e.data?.browserUnavailable === true));
   const msgs = svc.memory.getMessages('p1', 10);
   assert.ok(msgs.some((msg) => /Chromium/i.test(msg.content)));
@@ -450,9 +456,11 @@ test('auto Plan resumes only after bounded Builder repair guidance is prepared',
   });
 
   let attempts = 0;
+  const builderModes = [];
   const jobs = createStubJobs({
-    handler: async (job) => {
+    handler: async (job, payload) => {
       attempts += 1;
+      builderModes.push(payload.builderMode);
       if (attempts === 1) {
         job.events.push({ stage: 'build', status: 'failed', message: 'Build failed: missing export.' });
         return {
@@ -483,7 +491,7 @@ test('auto Plan resumes only after bounded Builder repair guidance is prepared',
 
   const mission = await svc.createMission({
     projectKey: '_general',
-    goal: 'Build and repair app',
+    goal: 'Create and verify app',
     tasks: [{ id: 't1', title: 'Build app', goal: 'Build and verify app', risk: 'low', dependsOn: [] }],
   });
   await svc.dispatcher.approve(mission.id, { autoRun: true });
@@ -496,6 +504,7 @@ test('auto Plan resumes only after bounded Builder repair guidance is prepared',
   const finalMission = svc.store.getMission(mission.id);
   assert.equal(finalMission.status, 'done');
   assert.equal(attempts, 2);
+  assert.deepEqual(builderModes, ['IMPLEMENT', 'DIAGNOSE_AND_FIX']);
   assert.ok(finalMission.events.some((event) => event.kind === 'mission_error_paused'));
   assert.ok(finalMission.events.some((event) => event.kind === 'mission_error_diagnosed'));
   assert.ok(finalMission.events.some((event) => event.kind === 'mission_recovery_resumed'));

@@ -7,6 +7,7 @@
  * - Pause & Cancel call `jobs.requestCancel` so no orphaned Builder jobs remain
  */
 import { checkMissionBudget, checkTaskAttemptAllowed, computeFailureFingerprint } from './budget.js';
+import { builderModeForMissionTask } from './builder-mode.js';
 import { redactText } from './redact.js';
 import { GENERAL_PROJECT_KEY, normalizeProjectKey } from './memory.js';
 
@@ -19,6 +20,35 @@ function hasTechnicalFailure(result) {
   if (result.status === 'failed' || (Array.isArray(result.errors) && result.errors.length > 0)) return true;
   return (Array.isArray(result.checks) ? result.checks : [])
     .some((check) => check && check.pass === false && check.skipped !== true);
+}
+
+function summarizePreviousFailure(result) {
+  if (!result || typeof result !== 'object') return null;
+  const clean = (value, limit = 800) => redactText(String(value ?? '').trim()).slice(0, limit);
+  const errors = (Array.isArray(result.errors) ? result.errors : [])
+    .slice(0, 6)
+    .map((error) => ({
+      code: clean(error?.code, 100),
+      message: clean(error?.message || error),
+    }))
+    .filter((error) => error.code || error.message);
+  const failedChecks = (Array.isArray(result.checks) ? result.checks : [])
+    .filter((check) => check && (check.pass === false || ['failed', 'timeout'].includes(String(check.status || '').toLowerCase())) && check.skipped !== true)
+    .slice(0, 6)
+    .map((check) => ({
+      name: clean(check.name, 120),
+      status: clean(check.status || 'failed', 80),
+      detail: clean(check.detail || check.reason || '', 500),
+    }));
+  const summary = clean(result.summary || '', 800);
+  if (!summary && !errors.length && !failedChecks.length) return null;
+  return {
+    status: clean(result.status || 'failed', 80),
+    summary,
+    errors,
+    failedChecks,
+    filesChanged: (Array.isArray(result.filesChanged) ? result.filesChanged : []).slice(0, 20).map((file) => clean(file, 240)),
+  };
 }
 
 function isFailureEvent(event) {
@@ -323,14 +353,17 @@ export class PanelDispatcher {
 
     const attempt = Number(task.attempts || 0) + 1;
     const specWithHint = { ...(task.spec || {}), title: task.title };
+    const builderMode = builderModeForMissionTask({ missionTitle: m.title, task, attempt });
 
     const payload = {
       missionId,
       taskId: task.id,
       projectId: jobProjectId,
+      builderMode,
       spec: specWithHint,
       attempt,
       hint: specWithHint.hint || '',
+      previousFailureEvidence: summarizePreviousFailure(task.result),
       language: m.language,
     };
 
