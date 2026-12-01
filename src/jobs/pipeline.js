@@ -852,23 +852,29 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
     await projects.updateWorkPlan(project, { stepId: workPlan.steps[0].id, step: { status: 'running' } });
     try {
       const result = await generateCode({ project: projects.get(project.id), analysis, plan: nextPlan, emit, allowFallback: false, langOpts });
+      if (result.tested?.scan) await projects.saveMetadata(project, 'security.json', result.tested.scan);
       await projects.updateWorkPlan(project, { stepId: workPlan.steps[0].id, step: { status: 'done', result: 'Application files generated.' } });
       const previewFailed = result.tested?.dockerBuild?.status === 'failed';
       const nodeFailed = result.tested?.nodeResult?.status === 'failed';
       const scanBlocked = (result.tested?.scan?.critical || 0) > 0;
+      const verificationError = scanBlocked
+        ? result.tested.scan.summary || 'High-impact security issues must be fixed before public release.'
+        : String(result.tested?.dockerBuild?.error || result.tested?.nodeResult?.error || 'Verification failed.').slice(0, 500);
       const step2Ok = !previewFailed && !nodeFailed && !scanBlocked;
       await projects.updateWorkPlan(project, {
         stepId: workPlan.steps[1].id,
         step: {
           status: step2Ok ? 'done' : 'failed',
-          result: step2Ok ? 'Initial checks and preview passed.' : String(result.tested?.dockerBuild?.error || result.tested?.nodeResult?.error || 'Verification failed.').slice(0, 500),
-          ...(step2Ok ? {} : { error: String(result.tested?.dockerBuild?.error || result.tested?.nodeResult?.error || 'Preview or tests failed.').slice(0, 500) }),
+          result: step2Ok ? 'Initial checks and preview passed.' : verificationError,
+          ...(step2Ok ? {} : { error: verificationError }),
         },
       });
       const finished = await projects.finishWorkPlan(project, step2Ok ? 'done' : 'failed', step2Ok
         ? 'Build resumed from the saved plan and was verified.'
-        : 'Files generated, but verification reported a failure.');
-      return { ...result, workPlan: finished };
+        : scanBlocked
+          ? 'Plan paused by the public-release security gate. Fix the high-impact findings, then verify and continue.'
+          : 'Files generated, but verification reported a failure.');
+      return { ...result, workPlan: finished, securityBlocked: scanBlocked };
     } catch (err) {
       await projects.updateWorkPlan(project, { stepId: workPlan.steps[0].id, step: { status: 'failed', error: String(err.message || err).slice(0, 1000) } });
       await projects.finishWorkPlan(project, 'failed', 'Build stopped safely; no unverified result is reported as complete.');
@@ -896,23 +902,29 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
     await projects.updateWorkPlan(project, { stepId: workPlan.steps[0].id, step: { status: 'running' } });
     try {
       const result = await generateCode({ project, analysis, plan, emit, allowFallback: false, langOpts });
+      if (result.tested?.scan) await projects.saveMetadata(project, 'security.json', result.tested.scan);
       await projects.updateWorkPlan(project, { stepId: workPlan.steps[0].id, step: { status: 'done', result: 'Application files generated.' } });
       const previewFailed = result.tested?.dockerBuild?.status === 'failed';
       const nodeFailed = result.tested?.nodeResult?.status === 'failed';
       const scanBlocked = (result.tested?.scan?.critical || 0) > 0;
+      const verificationError = scanBlocked
+        ? result.tested.scan.summary || 'High-impact security issues must be fixed before public release.'
+        : String(result.tested?.dockerBuild?.error || result.tested?.nodeResult?.error || 'Verification failed.').slice(0, 500);
       const step2Ok = !previewFailed && !nodeFailed && !scanBlocked;
       await projects.updateWorkPlan(project, {
         stepId: workPlan.steps[1].id,
         step: {
           status: step2Ok ? 'done' : 'failed',
-          result: step2Ok ? 'Checks and preview passed.' : String(result.tested?.dockerBuild?.error || result.tested?.nodeResult?.error || 'Verification failed.').slice(0, 500),
-          ...(step2Ok ? {} : { error: String(result.tested?.dockerBuild?.error || result.tested?.nodeResult?.error || 'Preview or tests failed.').slice(0, 500) }),
+          result: step2Ok ? 'Checks and preview passed.' : verificationError,
+          ...(step2Ok ? {} : { error: verificationError }),
         },
       });
       const finished = await projects.finishWorkPlan(project, step2Ok ? 'done' : 'failed', step2Ok
         ? 'Build and verification were recorded.'
-        : 'Files generated, but runtime or browser verification needs attention.');
-      return { ...result, workPlan: finished };
+        : scanBlocked
+          ? 'Plan paused by the public-release security gate. Fix the high-impact findings, then verify and continue.'
+          : 'Files generated, but runtime or browser verification needs attention.');
+      return { ...result, workPlan: finished, securityBlocked: scanBlocked };
     } catch (err) {
       await projects.updateWorkPlan(project, { stepId: workPlan.steps[0].id, step: { status: 'failed', error: String(err.message || err).slice(0, 1000) } });
       await projects.finishWorkPlan(project, 'failed', 'Build stopped safely; no unverified result is reported as complete.');
@@ -1195,6 +1207,9 @@ Retry after fixing the template source or turn template mode off.`, 'assistant',
     emit('ai', 'running', language === 'Vietnamese' ? 'Agent Orchestrator đang thực hiện kế hoạch sửa lỗi…' : 'Agent Orchestrator is executing the bug-fix plan…');
     try {
       const result = await improveProject(project, feedback, emit, { orchestratorPlan: orchPlan, langOpts });
+      if (result.tested?.scan) {
+        await projects.saveMetadata(project, 'security.json', result.tested.scan);
+      }
       if (result.tested) {
         const previousTests = await projects.readMetadata(project, 'test-plan.json', {});
         await projects.saveMetadata(project, 'test-plan.json', mergeVerificationState(previousTests, result.tested));

@@ -40,6 +40,13 @@ test('pipeline create_app allows safe AI fallback when no template matched and d
   assert.doesNotMatch(code, /\binput\b/);
 });
 
+test('build plans persist blocking findings and explain the security pause', async () => {
+  const code = await fs.readFile(path.join(ROOT, 'src/jobs/pipeline.js'), 'utf8');
+  assert.ok((code.match(/saveMetadata\(project, 'security\.json', result\.tested\.scan\)/g) || []).length >= 2);
+  assert.match(code, /const verificationError = scanBlocked[\s\S]*result\.tested\.scan\.summary/);
+  assert.equal((code.match(/Plan paused by the public-release security gate/g) || []).length, 2);
+});
+
 test('scanner allows .env.example and synthetic test tokens without blocking critical release', async () => {
   const dir = await makeTemp({
     'package.json': '{"name":"app","version":"1.0.0"}',

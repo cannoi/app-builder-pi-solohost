@@ -775,6 +775,17 @@ async function openProject(id, announce = true) {
   }
   if (p.orchestratorPlan?.steps?.length) renderOrchestratorCard(p.orchestratorPlan);
   if (p.workPlan?.steps?.length) renderWorkPlan(p.workPlan);
+  const savedSecurityScan = Number(p.security?.critical) > 0 ? p.security : p.tests?.scan;
+  if (Number(savedSecurityScan?.critical) > 0) {
+    renderSecurityRepairAction(savedSecurityScan);
+  } else {
+    const savedSecurityReport = [
+      ...(p.workPlan?.steps || []).map((step) => step.error || ''),
+      p.workPlan?.handoff || '',
+      ...(p.chat || []).filter((message) => message.role === 'assistant').slice(-20).map((message) => String(message.message || '')),
+    ].reverse().find((text) => /RELEASE_SECURITY_BLOCKED|high-impact security issue|high-impact findings|security issue\(s\) must be fixed|public-release security gate/i.test(text));
+    if (savedSecurityReport) renderRepairAction(savedSecurityReport);
+  }
   if (p.upgradeSession && ['paused','running'].includes(p.upgradeSession.status)) renderUpgradeSession(p.upgradeSession);
   if (Array.isArray(p.workHistory) && p.workHistory.length) renderWorkHistory(p.workHistory);
   if (p.verificationSummary) renderVerificationCard(p.verificationSummary);
@@ -1285,6 +1296,7 @@ async function watch(jobId, { preserveEvents = false, resetFailures = true } = {
       stopJobWatch(); setBusy(false);
       const result = job.result || {};
       if (result.orchestratorPlan?.steps?.length) renderOrchestratorCard(result.orchestratorPlan);
+      const blockingScan = result.tested?.scan || result.security;
       if (result.projectId && result.projectId !== state.projectId) {
         state.projectId = result.projectId;
         await loadProjects();
@@ -1342,6 +1354,7 @@ async function watch(jobId, { preserveEvents = false, resetFailures = true } = {
       if (result.status === 'github_actions_failed' && result.diagnosis) {
         renderRepairAction(result.diagnosis);
       }
+      if (Number(blockingScan?.critical) > 0) renderSecurityRepairAction(blockingScan);
       if (result.brief) add('ai', result.brief);
       else if (result.reply) add('ai', result.reply);
       else if (state.projectId) { await loadProjects(); }
@@ -1388,10 +1401,25 @@ function extractRuntime(result) {
   return null;
 }
 
-function renderRepairAction(errorText) {
+function renderSecurityRepairAction(scan) {
+  const critical = Number(scan?.critical) || 0;
+  if (critical < 1) return;
+  const report = [
+    'RELEASE_SECURITY_BLOCKED',
+    scan.summary || `${critical} high-impact security issue(s) must be fixed before public release.`,
+    scan.copy_for_ai || '',
+  ].filter(Boolean).join('\n\n');
+  renderRepairAction(report, critical);
+}
+
+function renderRepairAction(errorText, securityCount = 0) {
   if (!state.projectId) return;
   const box = document.createElement('div'); box.className = 'msg ai';
-  const isSecurity = /RELEASE_SECURITY_BLOCKED|security issue|security warning/i.test(errorText);
+  const isSecurity = securityCount > 0 || /RELEASE_SECURITY_BLOCKED|security issue|security warning/i.test(errorText);
+  if (isSecurity) {
+    box.classList.add('securityRepairAction');
+    document.querySelectorAll('.securityRepairAction').forEach((el) => el.remove());
+  }
   const title = document.createElement('div');
   title.textContent = isSecurity ? '🛡️ Security fix available' : '🛠️ Fix this problem with AI';
   title.style.fontWeight = '700';
@@ -1399,11 +1427,14 @@ function renderRepairAction(errorText) {
   const note = document.createElement('div');
   note.className = 'small';
   note.textContent = isSecurity
-    ? 'The report above contains the file, root cause, and recommended fix. AI will use it as evidence and apply the smallest safe patch.'
+    ? 'Public release is paused until all high-impact findings are fixed. Start a targeted AI repair; the security gate will run again and cannot be bypassed.'
     : 'AI will inspect the error, logs, recent activity, and affected files before changing anything.';
   box.appendChild(note);
   const row = document.createElement('div'); row.className = 'actionCard';
-  const b = document.createElement('button'); b.textContent = isSecurity ? '🛡️ Fix security issue' : '🛠️ Diagnose & Fix';
+  const b = document.createElement('button');
+  b.textContent = isSecurity
+    ? `🛡️ Fix ${securityCount > 1 ? `${securityCount} security issues` : 'security issue'}`
+    : '🛠️ Diagnose & Fix';
   b.onclick = async () => {
     if (state.busy) return;
     setBusy(true, isSecurity ? 'Fixing security…' : 'Diagnosing & fixing…');

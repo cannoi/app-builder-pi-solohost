@@ -132,7 +132,17 @@ test('failed jobs expose a direct AI repair action in the chat UI', () => {
   const text = fs.readFileSync('public/app.js', 'utf8');
   assert.match(text, /renderRepairAction\(failure\)/);
   assert.match(text, /Diagnose & Fix/);
-  assert.match(text, /Fix security issue/);
+  assert.match(text, /Fix \$\{securityCount > 1/);
+});
+
+test('reopened security-blocked plans offer a safe repair action', () => {
+  const text = fs.readFileSync('public/app.js', 'utf8');
+  assert.match(text, /const savedSecurityScan = Number\(p\.security\?\.critical\) > 0 \? p\.security : p\.tests\?\.scan/);
+  assert.match(text, /savedSecurityReport = \[/);
+  assert.match(text, /const blockingScan = result\.tested\?\.scan \|\| result\.security/);
+  assert.match(text, /function renderSecurityRepairAction\(scan\)/);
+  assert.match(text, /the security gate will run again and cannot be bypassed/i);
+  assert.match(text, /Fix \$\{securityCount > 1 \? `\$\{securityCount\} security issues`/);
 });
 
 test('AI Provider UI uses Add/Save flow and selected model pair without legacy mode controls', () => {
