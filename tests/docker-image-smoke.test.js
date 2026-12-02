@@ -17,6 +17,12 @@ test('release image uses a supported Node runtime and excludes workspace project
   assert.match(dockerignore, /^projects\/?$/m, 'Docker build must not bundle mutable project workspace data');
 });
 
+test('Docker entrypoint uses Unix line endings so Alpine can execute its shebang', async () => {
+  const entrypoint = await fs.readFile(new URL('../docker-entrypoint.sh', import.meta.url), 'utf8');
+
+  assert.doesNotMatch(entrypoint, /\r/, 'Docker entrypoint must use LF line endings');
+});
+
 test('smoke workflow retains failed container logs before removing the container', async () => {
   const workflow = await fs.readFile(new URL('../.github/workflows/docker.yml', import.meta.url), 'utf8');
   const cleanup = workflow.match(/cleanup_smoke\(\) \{([\s\S]*?)\n\s*\}/)?.[1] || '';

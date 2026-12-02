@@ -190,7 +190,8 @@ test('N1: compose files include ENGINEERING_TOOLKIT=auto and config_options keep
   for (const rel of ['docker-compose.yml', 'SOLOHOST-docker-compose.yml', 'solohost/docker-compose.yml']) {
     const text = await fs.readFile(path.resolve(rel), 'utf8');
     assert.match(text, /ENGINEERING_TOOLKIT:\s*"auto"/, `${rel} missing ENGINEERING_TOOLKIT: "auto"`);
-    assert.match(text, /:1\.11\.0/, `${rel} should reference image tag 1.11.0`);
+    const ver = JSON.parse(await fs.readFile(path.resolve('package.json'), 'utf8')).version;
+    assert.ok(text.includes(`:${ver}`), `${rel} should reference image tag ${ver}`);
   }
   for (const rel of ['config_options.yml', 'SOLOHOST-config_options.yml', 'solohost/config_options.yml']) {
     const text = await fs.readFile(path.resolve(rel), 'utf8');

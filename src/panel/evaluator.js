@@ -68,6 +68,22 @@ export function deterministicEvaluate(task, result) {
   }
 
   const hasRealPass = checks.some((c) => c && c.pass === true && !c.skipped);
+  const hasFailedCheck = checks.some((c) => c && c.pass === false && c.skipped !== true);
+  const isVerifyTask = (task?.spec?.kind || task?.kind) === 'verify';
+  // A coding task that reports success, changed files, and has NO failing check/error is accepted as
+  // "unverified pass" instead of burning retries + AI calls + a replan on a missing check list.
+  // The mission's final verification task (static/unit/preview/browser QA) is what proves it.
+  // Verification tasks themselves still need a real passing check.
+  if (result.status === 'passed' && !errors.length && !hasFailedCheck && !hasRealPass && !isVerifyTask
+    && Array.isArray(result.filesChanged) && result.filesChanged.length > 0) {
+    return {
+      resolved: true,
+      decision: 'passed',
+      source: 'deterministic',
+      unverified: true,
+      reason: redactText(result.summary || 'Builder reported success without individual checks; the final verification will cover it.'),
+    };
+  }
   const allChecksPass = hasRealPass && checks.every((c) => c && (c.pass === true || c.skipped === true));
   if (result.status === 'passed' && allChecksPass && errors.length === 0) {
     return {
@@ -154,6 +170,14 @@ export class PanelEvaluator {
           let decision = parsed.decision;
           if (cannotRetry && decision === 'retry_with_hint') {
             decision = replansRemain ? 'replan' : (canSplit ? 'split_task' : 'budget_blocked');
+          }
+          // Escalation ladder: a first code failure is retried once with the diagnosis (Builder DIAGNOSE_AND_FIX) before any
+          // replan. A replan restarts attempts from scratch with no new evidence, so it is reserved for exhausted retries,
+          // repeated fingerprints and scope/decision blockers.
+          if (!cannotRetry && decision === 'replan' && result?.status !== 'blocked' && !result?.question
+            && Number(task?.attempts || 0) < Number(mission?.budget?.maxAttemptsPerTask ?? 2)
+            && String(task?.id || '').length) {
+            decision = 'retry_with_hint';
           }
           if (cannotRetry && replansRemain && !result?.question
             && ['abort', 'ask_user', 'skip_with_reason'].includes(decision)) {

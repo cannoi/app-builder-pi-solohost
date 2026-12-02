@@ -7,6 +7,7 @@
  * - Pause & Cancel call `jobs.requestCancel` so no orphaned Builder jobs remain
  */
 import { checkMissionBudget, checkTaskAttemptAllowed, computeFailureFingerprint } from './budget.js';
+import { classifyFailure, transientBackoffMs } from './failure-class.js';
 import { builderModeForMissionTask } from './builder-mode.js';
 import { redactText } from './redact.js';
 import { GENERAL_PROJECT_KEY, normalizeProjectKey } from './memory.js';
@@ -66,8 +67,12 @@ export class PanelDispatcher {
     aiComplete = null,
     pollIntervalMs = 250,
     jobTimeoutMs = 10 * 60 * 1000,
+    transientBackoffBaseMs = 1500,
+    maxTransientRetries = 3,
     log = null,
   } = {}) {
+    this.transientBackoffBaseMs = transientBackoffBaseMs;
+    this.maxTransientRetries = maxTransientRetries;
     this.store = store;
     this.planner = planner;
     this.evaluator = evaluator;
@@ -422,6 +427,36 @@ export class PanelDispatcher {
     }
 
     const technicalFailure = settledJob.status === 'failed' || hasTechnicalFailure(structuredResult);
+
+    // Transient provider/network failure (429, 5xx, timeout, DNS): wait and re-run the SAME task. It does not consume
+    // a task attempt, an evaluator AI call or a replan — those are reserved for real code/verification failures.
+    if (technicalFailure && settledJob.status !== 'cancelled') {
+      const cls = classifyFailure(structuredResult);
+      const used = Number(task.spec?.transientRetries || 0);
+      if (cls.kind === 'transient' && used < this.maxTransientRetries && !loopCtrl.cancelRequested && !loopCtrl.pauseRequested) {
+        const waitMs = transientBackoffMs(used + 1, this.transientBackoffBaseMs);
+        this.store.updateTask(missionId, task.id, {
+          status: 'ready',
+          attempts: Math.max(0, attempt - 1),
+          spec: { ...(task.spec || {}), transientRetries: used + 1 },
+        });
+        this.store.recordEvent(missionId, task.id, 'transient_retry', redactText(`Temporary provider/network error; retrying in ${Math.round(waitMs / 1000)}s (${used + 1}/${this.maxTransientRetries}): ${cls.text.slice(0, 300)}`), {
+          jobId: job.id, waitMs, retry: used + 1,
+        });
+        const until = Date.now() + waitMs;
+        while (Date.now() < until && !loopCtrl.cancelRequested && !loopCtrl.pauseRequested) {
+          await sleep(Math.min(200, Math.max(10, until - Date.now())));
+        }
+        let afterMission = this.store.getMission(missionId);
+        if (!autoLoop && afterMission?.status === 'running') {
+          this.store.updateMission(missionId, { status: 'approved' });
+          this.#updateBadges(afterMission.projectId, { running: false, needsDecision: false });
+          afterMission = this.store.getMission(missionId);
+        }
+        return { ok: false, transientRetry: true, taskId: task.id, mission: afterMission };
+      }
+    }
+
     if (technicalFailure) {
       if (!monitor.detected) {
         const evidence = redactText(String(
@@ -622,10 +657,11 @@ export class PanelDispatcher {
   async #applyEvaluation(missionId, task, result, evaluation, modelSelection) {
     const m = this.store.getMission(missionId);
     if (evaluation.decision === 'passed') {
-      this.store.updateTask(missionId, task.id, { status: 'passed', result });
-      this.store.recordEvent(missionId, task.id, 'task_passed', `Passed: ${task.title}`, {
+      this.store.updateTask(missionId, task.id, { status: 'passed', result: evaluation.unverified ? { ...result, unverified: true } : result });
+      this.store.recordEvent(missionId, task.id, 'task_passed', `Passed${evaluation.unverified ? ' (no individual checks; covered by final verification)' : ''}: ${task.title}`, {
         filesChanged: result.filesChanged || [],
         checks: result.checks || [],
+        unverified: Boolean(evaluation.unverified),
       });
       return;
     }
@@ -647,6 +683,9 @@ export class PanelDispatcher {
         this.store.recordEvent(missionId, task.id, 'task_retry', `Retrying with hint: ${evaluation.hint || evaluation.reason}`);
         return;
       }
+      // Retry no longer allowed: never fall through to a dead-end "ask the user" — replan while budget remains.
+      const replansLeft = Number(m.usage?.replans || 0) < Number(m.budget?.maxReplans ?? 3);
+      evaluation = { ...evaluation, decision: replansLeft ? 'replan' : 'budget_blocked', reason: evaluation.reason || gate.reason, code: replansLeft ? undefined : 'BUDGET_RECOVERY' };
     }
 
     if (evaluation.decision === 'skip_with_reason') {
@@ -701,7 +740,10 @@ export class PanelDispatcher {
 
     if (evaluation.decision === 'replan') {
       const replansUsed = Number(m.usage?.replans || 0);
-      if (replansUsed < Number(m.budget?.maxReplans ?? 3)) {
+      // The same failure lineage may be re-planned at most twice; after that the user gets concrete options instead of a
+      // third near-identical plan that burns the whole recovery budget.
+      const lineageDepth = Number(task.spec?.replanDepth || 0);
+      if (replansUsed < Number(m.budget?.maxReplans ?? 3) && lineageDepth < 2) {
         const completed = (m.tasks || []).filter((t) => t.status === 'passed' || t.status === 'skipped');
         const remaining = (m.tasks || []).filter((t) => t.status !== 'passed' && t.status !== 'skipped');
         const replanned = await this.planner.replan({
@@ -747,15 +789,16 @@ export class PanelDispatcher {
       return;
     }
 
-    // Default: ask_user / blocked
+    // Default: ask_user / blocked — always with concrete, localized options (each becomes guidance for the next attempt).
+    const options = Array.isArray(evaluation.options) && evaluation.options.length
+      ? evaluation.options
+      : defaultRecoveryOptions(m.language);
+    const question = evaluation.question || evaluation.reason;
     this.store.updateTask(missionId, task.id, { status: 'blocked', result });
     this.store.updateMission(missionId, { status: 'blocked' });
     this.#updateBadges(m.projectId, { running: false, needsDecision: true });
-    this.store.recordEvent(missionId, task.id, 'needs_decision', evaluation.question || evaluation.reason, {
-      question: evaluation.question || evaluation.reason,
-      options: evaluation.options || [],
-    });
-    await this.#notifyBlocked(m, evaluation.question || evaluation.reason, evaluation.options);
+    this.store.recordEvent(missionId, task.id, 'needs_decision', question, { question, options });
+    await this.#notifyBlocked(m, question, options);
   }
 
   async #finalizeIfComplete(missionId) {
@@ -776,10 +819,20 @@ export class PanelDispatcher {
     this.#updateBadges(m.projectId, { running: false, needsDecision: false, unread: 1 });
 
     const vi = String(m.language || '').toLowerCase().includes('vietnam');
-    const verifiedList = checksAll.filter((c) => c.pass && !c.skipped).map((c) => c.name);
+    const verifiedList = [...new Set(checksAll.filter((c) => c.pass && !c.skipped).map((c) => c.name))];
+    const verifySkipped = tasks.filter((t) => (t.spec?.kind === 'verify') && t.status === 'skipped').map((t) => t.title);
+    const unverifiedTasks = tasks.filter((t) => t.result?.unverified).map((t) => t.title);
     const summary = vi
-      ? `✅ Mission "${m.title}" đã hoàn tất (${tasks.length}/${tasks.length} bước).\n- Đã xác minh: ${verifiedList.join(', ') || 'build/static'}.\n${browserUnavailable ? '- Chưa xác minh bằng trình duyệt (môi trường chưa có Chromium).' : ''}`.trim()
-      : `✅ Mission "${m.title}" completed (${tasks.length}/${tasks.length} tasks).\n- Verified: ${verifiedList.join(', ') || 'build/static'}.\n${browserUnavailable ? '- Browser QA not verified (Chromium unavailable in this environment).' : ''}`.trim();
+      ? [`✅ Mission \"${m.title}\" đã hoàn tất (${tasks.length}/${tasks.length} bước).`,
+        `- Đã xác minh: ${verifiedList.join(', ') || 'build/static'}.`,
+        browserUnavailable ? '- Chưa xác minh bằng trình duyệt (môi trường chưa có Chromium).' : '',
+        verifySkipped.length ? `- ⚠ Bước kiểm thử đã bị bỏ qua: ${verifySkipped.join(', ')}. Hãy chạy kiểm thử thủ công.` : '',
+        unverifiedTasks.length ? `- Chưa có kiểm tra riêng cho: ${unverifiedTasks.join(', ')} (đã có bước kiểm thử tổng thể).` : ''].filter(Boolean).join('\n')
+      : [`✅ Mission \"${m.title}\" completed (${tasks.length}/${tasks.length} tasks).`,
+        `- Verified: ${verifiedList.join(', ') || 'build/static'}.`,
+        browserUnavailable ? '- Browser QA not verified (Chromium unavailable in this environment).' : '',
+        verifySkipped.length ? `- ⚠ Verification step was skipped: ${verifySkipped.join(', ')}. Please test manually.` : '',
+        unverifiedTasks.length ? `- No individual checks for: ${unverifiedTasks.join(', ')} (covered by the final verification).` : ''].filter(Boolean).join('\n');
 
     this.store.recordEvent(missionId, null, 'mission_done', summary, { verifiedList, browserUnavailable });
     if (this.memory) {
@@ -850,6 +903,12 @@ export class PanelDispatcher {
       ...(patch.unread !== undefined ? { unread: Number(cur.unread || 0) + Number(patch.unread) } : {}),
     });
   }
+}
+
+function defaultRecoveryOptions(language = '') {
+  return String(language || '').toLowerCase().includes('vietnam')
+    ? ['Làm đơn giản hơn: giữ chức năng chính, bỏ phần phức tạp', 'Thử cách tiếp cận hoàn toàn khác', 'Tôi sẽ mô tả lại yêu cầu chi tiết hơn']
+    : ['Simplify: keep the core behaviour and drop the complex part', 'Try a completely different approach', 'I will describe the requirement in more detail'];
 }
 
 function applyTaskListEdit(tasks = [], action = {}) {

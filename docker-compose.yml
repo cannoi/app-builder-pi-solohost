@@ -1,6 +1,6 @@
 services:
   app-builder:
-    image: ghcr.io/cannoi/app-builder-pi-solohost:1.12.0
+    image: ghcr.io/cannoi/app-builder-pi-solohost:1.12.2
     pull_policy: always
     restart: unless-stopped
     labels:

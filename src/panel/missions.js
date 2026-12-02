@@ -359,8 +359,10 @@ export class MissionStore {
   getEvents(missionId, limit = 150) {
     const lim = Math.max(1, Math.min(500, Number(limit) || 150));
     if (this.db) {
+      // Newest `lim` events in chronological order. (Was: the OLDEST `lim`, so long missions never showed their latest
+      // blocked / needs_decision / done events to the UI.)
       return this.db.all(
-        'SELECT * FROM mission_events WHERE mission_id = ? ORDER BY id ASC LIMIT ?',
+        'SELECT * FROM (SELECT * FROM mission_events WHERE mission_id = ? ORDER BY id DESC LIMIT ?) ORDER BY id ASC',
         missionId,
         lim,
       ).map((r) => ({

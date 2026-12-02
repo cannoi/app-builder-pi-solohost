@@ -59,10 +59,29 @@ export function checkMissionBudget(mission) {
   return { ok: true, budget, usage };
 }
 
+/**
+ * Strip volatile tokens (ports, durations, timestamps, ids, temp paths, counters) so that the SAME failure
+ * produces the SAME fingerprint across attempts. Without this, `EADDRINUSE :::3007` vs `:::3014` looked
+ * "new" every time and loop detection never fired.
+ */
+export function normalizeErrorText(text = '') {
+  return String(text)
+    .replace(/\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?\b/g, '<ts>')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<uuid>')
+    .replace(/\b0x[0-9a-f]+\b/gi, '<hex>')
+    .replace(/(?:\/tmp|\/var\/folders|[A-Z]:\\Users)[^\s'")]*/g, '<tmp>')
+    .replace(/\b(?:att|job|j|task)_[A-Za-z0-9_-]+\b/g, '<id>')
+    .replace(/\d+(?:\.\d+)?\s?(?:ms|s|sec|seconds|MB|KB)\b/gi, '<n>')
+    .replace(/:\d{2,5}\b/g, ':<n>')
+    .replace(/\b\d+\b/g, '<n>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function computeFailureFingerprint({ taskId = '', goal = '', errors = [], filesChanged = [] } = {}) {
-  const errStr = (Array.isArray(errors) ? errors : [errors])
+  const errStr = normalizeErrorText((Array.isArray(errors) ? errors : [errors])
     .map((e) => (typeof e === 'string' ? e : `${e?.code || ''}:${e?.message || ''}`))
-    .join('|')
+    .join('|'))
     .slice(0, 1200);
   return fingerprint({
     prompt: `${taskId}:${String(goal || '').slice(0, 300)}`,
