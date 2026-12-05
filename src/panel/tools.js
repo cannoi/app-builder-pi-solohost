@@ -1,0 +1,799 @@
+/**
+ * Strictly READ-ONLY inspection tools for AI Panel (P2 & P13).
+ * Zero write methods, zero shell execution.
+ * Workspace isolation + symlink/traversal/secret protection + token-aware caps + redaction.
+ */
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { redactDeep, redactText, capText } from './redact.js';
+import { GENERAL_PROJECT_KEY } from './memory.js';
+import {
+  getProjectIndex,
+  whoServesFile,
+  buildFileOutline,
+  isSafeRelPathSegments,
+  truncateList,
+} from '../services/project-index.js';
+import { rankFilesV2, renderWindowed, queryTerms } from '../services/project-context-resolver.js';
+
+const DEFAULT_MAX_BYTES = 20 * 1024;
+const FORBIDDEN_PATH_RE = /(^|\/)(\.env(\.(?!example$|sample$|template$).+)?|\.git|node_modules|id_rsa|id_ed25519|.*credentials.*\.json|.*secret.*\.json)$|\.(pem|key|p12|pfx|crt|jks|keystore)$/i;
+
+export function isSensitiveRelPath(rel = '') {
+  const norm = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!norm) return false;
+  if (/(^|\/)\.env\.(example|sample|template)$/i.test(norm)) return false;
+  return FORBIDDEN_PATH_RE.test(norm);
+}
+
+async function resolveSafeProjectFile(sourceDir, relPath) {
+  const cleanRel = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!isSafeRelPathSegments(cleanRel)) {
+    throw Object.assign(new Error('Path traversal is forbidden.'), { code: 'FORBIDDEN_PATH' });
+  }
+  if (isSensitiveRelPath(cleanRel)) {
+    throw Object.assign(new Error(`Access to sensitive path blocked: ${cleanRel}`), { code: 'SENSITIVE_PATH' });
+  }
+  const realRoot = await fs.realpath(sourceDir).catch(() => path.resolve(sourceDir));
+  const candidate = path.resolve(realRoot, cleanRel);
+  if (candidate !== realRoot && !candidate.startsWith(realRoot + path.sep)) {
+    throw Object.assign(new Error('Path escapes project root.'), { code: 'FORBIDDEN_PATH' });
+  }
+  const lstat = await fs.lstat(candidate).catch(() => null);
+  if (!lstat) {
+    throw Object.assign(new Error(`File not found: ${cleanRel}`), { code: 'NOT_FOUND' });
+  }
+  if (lstat.isSymbolicLink()) {
+    const target = await fs.realpath(candidate).catch(() => '');
+    if (!target || (!target.startsWith(realRoot + path.sep) && target !== realRoot)) {
+      throw Object.assign(new Error('Symlink outside project root blocked.'), { code: 'SYMLINK_ESCAPE' });
+    }
+  }
+  const realTarget = await fs.realpath(candidate).catch(() => candidate);
+  if (realTarget !== realRoot && !realTarget.startsWith(realRoot + path.sep)) {
+    throw Object.assign(new Error('Resolved path escapes project root.'), { code: 'FORBIDDEN_PATH' });
+  }
+  return { full: realTarget, rel: cleanRel, root: realRoot };
+}
+
+function globToRegex(globPattern) {
+  const p = String(globPattern || '').trim().replace(/\\/g, '/');
+  if (!p) return null;
+  let re = '^';
+  for (let i = 0; i < p.length; i++) {
+    const ch = p[i];
+    if (ch === '*') {
+      if (p[i + 1] === '*') {
+        re += p[i + 2] === '/' ? '(?:.*/)?' : '.*';
+        i += p[i + 2] === '/' ? 2 : 1;
+      } else {
+        re += '[^/]*';
+      }
+    } else if (ch === '?') {
+      re += '[^/]';
+    } else if ('\\^$.|+()[]{}'.includes(ch)) {
+      re += `\\${ch}`;
+    } else {
+      re += ch;
+    }
+  }
+  re += '$';
+  try {
+    return new RegExp(re, 'i');
+  } catch {
+    return null;
+  }
+}
+
+async function runPool(items, concurrency, fn) {
+  if (!items.length) return [];
+  const results = new Array(items.length);
+  let i = 0;
+  async function worker() {
+    while (i < items.length) {
+      const cur = i++;
+      results[cur] = await fn(items[cur], cur);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker()));
+  return results;
+}
+
+function computeSimpleDiff(oldText, newText, relPath) {
+  const oldLines = String(oldText || '').split('\n');
+  const newLines = String(newText || '').split('\n');
+  const maxCheck = Math.min(oldLines.length, newLines.length);
+  let start = 0;
+  while (start < maxCheck && oldLines[start] === newLines[start]) start++;
+  let endOld = oldLines.length - 1;
+  let endNew = newLines.length - 1;
+  while (endOld >= start && endNew >= start && oldLines[endOld] === newLines[endNew]) {
+    endOld--;
+    endNew--;
+  }
+  const removedSlice = oldLines.slice(start, Math.min(endOld + 1, start + 18)).map((l) => `- ${l}`);
+  const addedSlice = newLines.slice(start, Math.min(endNew + 1, start + 18)).map((l) => `+ ${l}`);
+  return {
+    path: relPath,
+    lineStart: start + 1,
+    removedCount: Math.max(0, endOld - start + 1),
+    addedCount: Math.max(0, endNew - start + 1),
+    hunk: [...removedSlice, ...addedSlice].join('\n').slice(0, 1200),
+  };
+}
+
+export class PanelReadTools {
+  constructor({ projects = null, jobs = null, db = null, snapshots = null, playwrightFn = null, maxBytes = DEFAULT_MAX_BYTES } = {}) {
+    this.projects = projects;
+    this.jobs = jobs;
+    this.db = db;
+    this.snapshots = snapshots;
+    this.playwrightFn = playwrightFn;
+    this.maxBytes = maxBytes;
+  }
+
+  #resolveTargetProject(args = {}, { boundProjectKey = GENERAL_PROJECT_KEY, allowCrossProject = false, userRequested = false } = {}) {
+    const requestedId = String(args.projectId || args.id || '').trim();
+    const bound = String(boundProjectKey || GENERAL_PROJECT_KEY).trim();
+
+    const targetId = requestedId || (bound !== GENERAL_PROJECT_KEY ? bound : '');
+    if (!targetId) {
+      throw Object.assign(new Error('No project selected for inspection.'), { code: 'NO_PROJECT' });
+    }
+    if (bound !== GENERAL_PROJECT_KEY && requestedId && requestedId !== bound) {
+      if (!(allowCrossProject && userRequested)) {
+        throw Object.assign(new Error(`Cross-project access blocked for workspace ${bound}.`), { code: 'WORKSPACE_ISOLATION' });
+      }
+    }
+    if (!this.projects?.get) {
+      throw Object.assign(new Error('Project store unavailable.'), { code: 'UNAVAILABLE' });
+    }
+    const project = this.projects.get(targetId);
+    if (!project) {
+      throw Object.assign(new Error(`Project not found: ${targetId}`), { code: 'NOT_FOUND' });
+    }
+    if (bound !== GENERAL_PROJECT_KEY && project.id !== bound && !(allowCrossProject && userRequested)) {
+      throw Object.assign(new Error(`Cross-project access blocked for workspace ${bound}.`), { code: 'WORKSPACE_ISOLATION' });
+    }
+    return {
+      project,
+      crossProjectSource: bound !== GENERAL_PROJECT_KEY && project.id !== bound ? project.name || project.id : null,
+    };
+  }
+
+  async run(toolName, args = {}, opts = {}) {
+    const name = String(toolName || '').trim();
+    const raw = await this.#execute(name, args || {}, opts);
+    const redacted = redactDeep(raw);
+    const serialized = JSON.stringify(redacted);
+    if (Buffer.byteLength(serialized, 'utf8') > this.maxBytes) {
+      const capped = capText(serialized, this.maxBytes - 200);
+      return {
+        tool: name,
+        truncated: true,
+        omittedReason: `Response exceeded ${this.maxBytes} byte cap`,
+        totalBytes: Buffer.byteLength(serialized, 'utf8'),
+        preview: capped.text,
+      };
+    }
+    return redacted;
+  }
+
+  async #readSingleFile(sourceDir, relInput, { startLine = null, endLine = null, query = '', windowed = false, perFileMaxChars = 12000 } = {}) {
+    const { full, rel } = await resolveSafeProjectFile(sourceDir, relInput);
+    const text = await fs.readFile(full, 'utf8');
+    const lines = text.split('\n');
+    const totalLines = lines.length;
+
+    if (startLine != null || endLine != null) {
+      const start = Math.max(1, Number(startLine || 1));
+      const end = Math.min(totalLines, Number(endLine || Math.min(totalLines, start + 249)));
+      const sliceLines = lines.slice(start - 1, end);
+      const slice = sliceLines.join('\n');
+      const capped = capText(slice, perFileMaxChars);
+      const omittedRanges = [];
+      if (start > 1) omittedRanges.push(`1-${start - 1}`);
+      if (end < totalLines) omittedRanges.push(`${end + 1}-${totalLines}`);
+      return {
+        path: rel,
+        startLine: start,
+        endLine: end,
+        totalLines,
+        truncated: capped.truncated || omittedRanges.length > 0,
+        omittedRanges,
+        content: capped.text,
+      };
+    }
+
+    if (!windowed && text.length <= perFileMaxChars && totalLines <= 260) {
+      return {
+        path: rel,
+        startLine: 1,
+        endLine: totalLines,
+        totalLines,
+        truncated: false,
+        omittedRanges: [],
+        content: text,
+      };
+    }
+
+    // Windowed mode or large file: outline + relevant windows with omitted line ranges named explicitly
+    const terms = queryTerms(query || '');
+    const win = renderWindowed(rel, text, perFileMaxChars, terms);
+    return {
+      path: rel,
+      startLine: 1,
+      endLine: totalLines,
+      totalLines,
+      truncated: true,
+      mode: 'windowed',
+      outline: buildFileOutline(rel, text).slice(0, 50),
+      content: win.body,
+    };
+  }
+
+  async #execute(name, args, opts) {
+    switch (name) {
+      case 'list_projects': {
+        const list = typeof this.projects?.list === 'function' ? this.projects.list() : [];
+        const trunc = truncateList(list, 60);
+        return {
+          projects: trunc.items.map((p) => ({
+            id: p.id,
+            slug: p.slug,
+            name: p.name,
+            status: p.status,
+            version: p.version,
+            updated_at: p.updated_at,
+          })),
+          total: trunc.total,
+          truncated: trunc.truncated,
+          omitted: trunc.omitted,
+        };
+      }
+
+      case 'get_project': {
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        return {
+          ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+          id: project.id,
+          slug: project.slug,
+          name: project.name,
+          idea: redactText(String(project.idea || '').slice(0, 1500)),
+          status: project.status,
+          version: project.version,
+          stack: project.stack || {},
+          updated_at: project.updated_at,
+        };
+      }
+
+      case 'project_stats': {
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        const sourceDir = this.projects.sourceDir(project.slug);
+        const index = await getProjectIndex(sourceDir, { force: Boolean(args.force) });
+        const dirsTrunc = truncateList(index.topDirectories, 20);
+        const largeTrunc = truncateList(index.largestFiles, 12);
+        return {
+          ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+          projectId: project.id,
+          sourceHash: index.sourceHash,
+          fileCount: index.fileCount,
+          totalBytes: index.totalBytes,
+          totalLines: index.totalLines,
+          byClass: index.byClass,
+          byExtension: index.byExtension,
+          topDirectories: dirsTrunc.items,
+          topDirectoriesTruncated: dirsTrunc.truncated,
+          topDirectoriesTotal: dirsTrunc.total,
+          largestFiles: largeTrunc.items,
+          largestFilesTruncated: largeTrunc.truncated,
+          largestFilesTotal: largeTrunc.total,
+          stack: index.stack,
+          theme: index.theme,
+          served: index.served,
+        };
+      }
+
+      case 'tree': {
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        const sourceDir = this.projects.sourceDir(project.slug);
+        const index = await getProjectIndex(sourceDir);
+        const prefix = String(args.prefix || '').replace(/\\/g, '/').replace(/^\/+/, '');
+        const globRe = args.glob ? globToRegex(args.glob) : null;
+        const allPaths = index.files
+          .filter((f) => !isSensitiveRelPath(f.path))
+          .filter((f) => (!prefix || f.path.startsWith(prefix)))
+          .filter((f) => (!globRe || globRe.test(f.path)))
+          .map((f) => ({ path: f.path, size: f.size, lineCount: f.lineCount, class: f.class }));
+
+        const limit = Math.max(1, Math.min(400, Number(args.limit) || 180));
+        const trunc = truncateList(allPaths, limit);
+        return {
+          ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+          projectId: project.id,
+          sourceHash: index.sourceHash,
+          files: trunc.items.map((f) => f.path),
+          entries: trunc.items,
+          total: trunc.total,
+          truncated: trunc.truncated,
+          omitted: trunc.omitted,
+        };
+      }
+
+      case 'read_file': {
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        const sourceDir = this.projects.sourceDir(project.slug);
+        const paths = Array.isArray(args.paths) ? args.paths.filter(Boolean).slice(0, 6) : null;
+        if (paths && paths.length > 0) {
+          const perFileBudget = Math.max(2000, Math.floor((this.maxBytes - 1200) / paths.length));
+          const files = await Promise.all(paths.map(async (item) => {
+            const relInput = typeof item === 'string' ? item : (item.path || item.file);
+            const s = typeof item === 'object' ? item.startLine : args.startLine;
+            const e = typeof item === 'object' ? item.endLine : args.endLine;
+            const q = typeof item === 'object' ? (item.query || args.query) : args.query;
+            try {
+              return await this.#readSingleFile(sourceDir, relInput, {
+                startLine: s ?? null,
+                endLine: e ?? null,
+                query: q || '',
+                windowed: Boolean(args.windowed),
+                perFileMaxChars: perFileBudget,
+              });
+            } catch (err) {
+              return { path: String(relInput || ''), error: err.message, code: err.code || 'READ_ERROR' };
+            }
+          }));
+          return {
+            ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+            projectId: project.id,
+            files,
+            truncated: files.some((f) => Boolean(f.truncated)),
+          };
+        }
+
+        const single = await this.#readSingleFile(sourceDir, args.path || args.file || '', {
+          startLine: args.startLine ?? null,
+          endLine: args.endLine ?? null,
+          query: args.query || '',
+          windowed: Boolean(args.windowed),
+          perFileMaxChars: Math.min(this.maxBytes - 1024, 14000),
+        });
+        return {
+          ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+          projectId: project.id,
+          ...single,
+        };
+      }
+
+      case 'search_code': {
+        const query = String(args.query || '').trim();
+        if (!query) throw Object.assign(new Error('query is required'), { code: 'BAD_INPUT' });
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        const sourceDir = this.projects.sourceDir(project.slug);
+        const index = await getProjectIndex(sourceDir);
+
+        let matcher = null;
+        if (args.regex) {
+          try {
+            matcher = new RegExp(query, args.caseSensitive ? 'g' : 'gi');
+          } catch (err) {
+            throw Object.assign(new Error(`Invalid regex: ${err.message}`), { code: 'BAD_INPUT' });
+          }
+        }
+        const qLower = query.toLowerCase();
+        const globRe = args.glob ? globToRegex(args.glob) : null;
+        const contextLines = Math.max(0, Math.min(4, Number(args.contextLines) || 0));
+        const maxMatches = Math.max(1, Math.min(80, Number(args.limit) || 35));
+        const maxFileBytes = Math.min(1024 * 1024, Math.max(50_000, Number(args.maxFileBytes) || 512_000));
+
+        const skippedFiles = [];
+        const searchable = [];
+        for (const entry of index.files) {
+          if (globRe && !globRe.test(entry.path)) continue;
+          if (isSensitiveRelPath(entry.path)) {
+            skippedFiles.push({ path: entry.path, reason: 'sensitive' });
+            continue;
+          }
+          if (entry.class === 'generated') {
+            skippedFiles.push({ path: entry.path, reason: 'generated' });
+            continue;
+          }
+          if (entry.isBinary) {
+            skippedFiles.push({ path: entry.path, reason: 'binary' });
+            continue;
+          }
+          if (entry.size > maxFileBytes) {
+            skippedFiles.push({ path: entry.path, reason: `size>${maxFileBytes}` });
+            continue;
+          }
+          searchable.push(entry);
+        }
+
+        const allMatches = [];
+        await runPool(searchable, 16, async (entry) => {
+          let body = '';
+          try {
+            const safe = await resolveSafeProjectFile(sourceDir, entry.path);
+            body = await fs.readFile(safe.full, 'utf8');
+          } catch (err) {
+            skippedFiles.push({ path: entry.path, reason: err.code || 'unreadable' });
+            return;
+          }
+          const lines = body.split('\n');
+          for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            let hit = false;
+            if (matcher) {
+              matcher.lastIndex = 0;
+              hit = matcher.test(line);
+            } else {
+              hit = args.caseSensitive ? line.includes(query) : line.toLowerCase().includes(qLower);
+            }
+            if (hit) {
+              const rec = {
+                path: entry.path,
+                line: i + 1,
+                text: redactText(line).slice(0, 220),
+              };
+              if (contextLines > 0) {
+                rec.context = {
+                  before: lines.slice(Math.max(0, i - contextLines), i).map((l) => redactText(l).slice(0, 160)),
+                  after: lines.slice(i + 1, Math.min(lines.length, i + 1 + contextLines)).map((l) => redactText(l).slice(0, 160)),
+                };
+              }
+              allMatches.push(rec);
+            }
+          }
+        });
+
+        allMatches.sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
+        const matchTrunc = truncateList(allMatches, maxMatches);
+        const skippedTrunc = truncateList(skippedFiles, 35);
+
+        return {
+          ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+          projectId: project.id,
+          sourceHash: index.sourceHash,
+          query,
+          regex: Boolean(args.regex),
+          glob: args.glob || null,
+          scannedFiles: searchable.length,
+          totalMatches: matchTrunc.total,
+          truncated: matchTrunc.truncated,
+          omittedMatches: matchTrunc.omitted,
+          matches: matchTrunc.items,
+          skippedFiles: skippedTrunc.items,
+          skippedTotal: skippedTrunc.total,
+          skippedTruncated: skippedTrunc.truncated,
+        };
+      }
+
+      case 'find_relevant_files': {
+        const query = String(args.query || '').trim();
+        if (!query) throw Object.assign(new Error('query is required'), { code: 'BAD_INPUT' });
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        const sourceDir = this.projects.sourceDir(project.slug);
+        const index = await getProjectIndex(sourceDir);
+        const allPaths = index.files.filter((f) => !isSensitiveRelPath(f.path)).map((f) => f.path);
+        const mode = String(args.mode || 'improve').toLowerCase();
+        const ranked = await rankFilesV2(sourceDir, allPaths, query, mode);
+        const limit = Math.max(1, Math.min(40, Number(args.limit) || 15));
+        const trunc = truncateList(ranked, limit);
+        const servedSet = new Set(index.served?.servedAssets || []);
+        const files = trunc.items.map((rel) => {
+          const meta = index.fileMap.get(rel);
+          return {
+            path: rel,
+            size: meta?.size || 0,
+            lineCount: meta?.lineCount || 0,
+            class: meta?.class || 'source',
+            isServed: servedSet.has(rel) || index.served?.entryPoint === rel,
+          };
+        });
+        return {
+          ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+          projectId: project.id,
+          sourceHash: index.sourceHash,
+          query,
+          files,
+          total: trunc.total,
+          truncated: trunc.truncated,
+          omitted: trunc.omitted,
+        };
+      }
+
+      case 'outline': {
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        const sourceDir = this.projects.sourceDir(project.slug);
+        const targets = Array.isArray(args.paths) ? args.paths.slice(0, 5) : [args.path || args.file || ''];
+        const outlines = [];
+        for (const target of targets) {
+          if (!target) continue;
+          try {
+            const safe = await resolveSafeProjectFile(sourceDir, target);
+            const text = await fs.readFile(safe.full, 'utf8');
+            const symbols = buildFileOutline(safe.rel, text);
+            outlines.push({
+              path: safe.rel,
+              totalLines: text.split('\n').length,
+              symbols,
+              truncated: symbols.length >= 100,
+            });
+          } catch (err) {
+            outlines.push({ path: String(target), error: err.message, code: err.code || 'OUTLINE_ERROR' });
+          }
+        }
+        return {
+          ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+          projectId: project.id,
+          outlines,
+          ...(outlines.length === 1 ? outlines[0] : {}),
+        };
+      }
+
+      case 'who_serves': {
+        const targetPath = String(args.path || args.file || '').trim();
+        if (!targetPath) throw Object.assign(new Error('path is required'), { code: 'BAD_INPUT' });
+        if (!isSafeRelPathSegments(targetPath)) {
+          throw Object.assign(new Error('Path traversal is forbidden.'), { code: 'FORBIDDEN_PATH' });
+        }
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        const sourceDir = this.projects.sourceDir(project.slug);
+        const index = await getProjectIndex(sourceDir);
+        const info = whoServesFile(index, targetPath);
+        return {
+          ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+          projectId: project.id,
+          sourceHash: index.sourceHash,
+          ...info,
+        };
+      }
+
+      case 'get_last_changes': {
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        const sourceDir = this.projects.sourceDir(project.slug);
+        let snapRows = [];
+        if (this.snapshots?.list) {
+          snapRows = this.snapshots.list(project.id);
+        } else if (this.db?.all) {
+          snapRows = this.db.all('SELECT * FROM snapshots WHERE project_id = ? ORDER BY created_at DESC LIMIT 10', project.id);
+        } else {
+          // Fallback: inspect snapshots directory next to sourceDir
+          const snapsDir = path.join(path.dirname(sourceDir), 'snapshots');
+          const dirs = await fs.readdir(snapsDir, { withFileTypes: true }).catch(() => []);
+          snapRows = dirs
+            .filter((d) => d.isDirectory())
+            .map((d) => ({ id: d.name, reason: d.name, path: path.join(snapsDir, d.name), created_at: d.name }))
+            .sort((a, b) => b.id.localeCompare(a.id));
+        }
+
+        const latestSnap = snapRows[0] || null;
+        if (!latestSnap) {
+          return {
+            ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+            projectId: project.id,
+            snapshots: [],
+            diff: { added: [], removed: [], modified: [], unifiedDiffs: [] },
+            note: 'No snapshots recorded yet.',
+          };
+        }
+
+        const index = await getProjectIndex(sourceDir);
+        const currentFiles = index.files.filter((f) => !isSensitiveRelPath(f.path)).map((f) => f.path);
+        const snapIndex = await getProjectIndex(latestSnap.path);
+        const snapFiles = snapIndex.files.filter((f) => f.path !== '.snapshot-files.json' && !isSensitiveRelPath(f.path)).map((f) => f.path);
+
+        const curSet = new Set(currentFiles);
+        const snapSet = new Set(snapFiles);
+        const added = currentFiles.filter((f) => !snapSet.has(f));
+        const removed = snapFiles.filter((f) => !curSet.has(f));
+        const modified = [];
+        const unifiedDiffs = [];
+
+        const common = currentFiles.filter((f) => snapSet.has(f));
+        await runPool(common, 12, async (rel) => {
+          const curEntry = index.fileMap.get(rel);
+          const snapEntry = snapIndex.fileMap.get(rel);
+          if (!curEntry || !snapEntry || curEntry.isBinary || snapEntry.isBinary) return;
+          if (curEntry.size > 200_000 || snapEntry.size > 200_000) return;
+          const [curTxt, snapTxt] = await Promise.all([
+            fs.readFile(path.join(sourceDir, rel), 'utf8').catch(() => null),
+            fs.readFile(path.join(latestSnap.path, rel), 'utf8').catch(() => null),
+          ]);
+          if (curTxt !== null && snapTxt !== null && curTxt !== snapTxt) {
+            modified.push(rel);
+            if (unifiedDiffs.length < 8) {
+              unifiedDiffs.push(computeSimpleDiff(snapTxt, curTxt, rel));
+            }
+          }
+        });
+
+        modified.sort();
+        return {
+          ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+          projectId: project.id,
+          comparedSnapshot: { id: latestSnap.id, reason: latestSnap.reason, created_at: latestSnap.created_at },
+          snapshotsCount: snapRows.length,
+          diff: {
+            added: added.slice(0, 40),
+            removed: removed.slice(0, 40),
+            modified: modified.slice(0, 40),
+            truncated: added.length > 40 || removed.length > 40 || modified.length > 40,
+            totals: { added: added.length, removed: removed.length, modified: modified.length },
+            unifiedDiffs,
+          },
+        };
+      }
+
+      case 'get_preview_state': {
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        const runtime = await this.projects.readMetadata(project, 'runtime.json', null);
+        const url = args.url || runtime?.previewUrl || runtime?.url || (runtime?.port ? `http://127.0.0.1:${runtime.port}/` : null);
+        if (!url) {
+          return {
+            ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+            projectId: project.id,
+            running: false,
+            url: null,
+            note: 'Preview is not currently running for this project.',
+            runtime,
+          };
+        }
+
+        const runner = this.playwrightFn || (await import('../testing/playwright.js')).probeLivePreviewState;
+        if (typeof runner === 'function') {
+          const probe = await runner({ uiUrl: url, checkThemeToggle: args.checkThemeToggle !== false }).catch((err) => ({
+            ok: false,
+            error: err?.message || String(err),
+          }));
+          let noChangeDiagnosis = null;
+          if (probe && probe.themeToggleFound && !probe.themeColorChanged) {
+            try {
+              const sourceDir = this.projects.sourceDir(project.slug);
+              const index = await getProjectIndex(sourceDir);
+              const { diagnoseNoVisualChange } = await import('../jobs/acceptance.js');
+              noChangeDiagnosis = diagnoseNoVisualChange({
+                targetFiles: Array.isArray(args.targetFiles) ? args.targetFiles : [],
+                index,
+                stylesheets: probe.stylesheets || [],
+                failedRequests: probe.failedRequests || [],
+                themeAction: {
+                  performed: probe.themeToggleFound,
+                  changed: probe.themeChanged,
+                  colorChanged: probe.themeColorChanged,
+                  afterStyle: probe.afterComputedStyle,
+                },
+              });
+            } catch { /* ignore */ }
+          }
+          return {
+            ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+            projectId: project.id,
+            running: true,
+            url,
+            ...probe,
+            ...(noChangeDiagnosis?.length ? { noChangeDiagnosis } : {}),
+          };
+        }
+        return {
+          ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+          projectId: project.id,
+          running: true,
+          url,
+          note: 'Preview runtime detected.',
+        };
+      }
+
+      case 'get_test_results': {
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        const limit = Math.max(1, Math.min(20, Number(args.limit) || 5));
+        let dbTests = [];
+        if (this.db?.all) {
+          dbTests = this.db.all(
+            'SELECT id, job_id, status, report, created_at FROM test_results WHERE project_id = ? ORDER BY created_at DESC LIMIT ?',
+            project.id,
+            limit,
+          ).map((r) => {
+            let parsed = null;
+            try { parsed = r.report ? JSON.parse(r.report) : null; } catch { parsed = r.report; }
+            return { id: r.id, jobId: r.job_id, status: r.status, created_at: r.created_at, report: parsed };
+          });
+        }
+        const [lastTest, e2eReport] = await Promise.all([
+          this.projects.readMetadata(project, 'last-test.json', null).catch(() => null),
+          this.projects.readMetadata(project, 'e2e-report.json', null).catch(() => null),
+        ]);
+        return {
+          ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+          projectId: project.id,
+          results: dbTests,
+          lastTest,
+          e2eReport,
+        };
+      }
+
+      case 'get_builder_memory': {
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        const [taskContext, workingMemory, workPlan, handoff, ledger] = await Promise.all([
+          this.projects.readMetadata(project, 'task-context.json', null),
+          this.projects.readMetadata(project, 'agent-working-memory.json', null),
+          this.projects.readMetadata(project, 'work-plan.json', null),
+          this.projects.readMetadata(project, 'handoff.json', null),
+          this.projects.readMetadata(project, 'agent-attempt-ledger.json', null),
+        ]);
+        return {
+          ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+          projectId: project.id,
+          taskContext,
+          workingMemory,
+          workPlan,
+          handoff,
+          attemptLedger: ledger ? { attempts: (ledger.attempts || []).slice(-10) } : null,
+        };
+      }
+
+      case 'get_chat_history': {
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        const n = Math.max(1, Math.min(40, Number(args.n || args.limit || 15)));
+        const rows = await this.projects.chatHistory(project).catch(() => []);
+        return {
+          ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+          projectId: project.id,
+          messages: (rows || []).slice(-n),
+        };
+      }
+
+      case 'get_jobs': {
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        const list = typeof this.jobs?.list === 'function' ? this.jobs.list({ projectId: project.id, limit: 20 }) : [];
+        return {
+          ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}),
+          projectId: project.id,
+          jobs: list,
+        };
+      }
+
+      case 'get_job': {
+        const jobId = String(args.jobId || args.id || '').trim();
+        if (!jobId) throw Object.assign(new Error('jobId required'), { code: 'BAD_INPUT' });
+        const job = typeof this.jobs?.get === 'function' ? this.jobs.get(jobId) : null;
+        if (!job) throw Object.assign(new Error(`Job not found: ${jobId}`), { code: 'NOT_FOUND' });
+        const bound = String(opts.boundProjectKey || GENERAL_PROJECT_KEY);
+        if (bound !== GENERAL_PROJECT_KEY && job.project_id && job.project_id !== bound && !(opts.allowCrossProject && opts.userRequested)) {
+          throw Object.assign(new Error(`Cross-project job access blocked for workspace ${bound}.`), { code: 'WORKSPACE_ISOLATION' });
+        }
+        return job;
+      }
+
+      case 'get_runtime': {
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        const runtime = await this.projects.readMetadata(project, 'runtime.json', null);
+        return { ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}), projectId: project.id, runtime };
+      }
+
+      case 'get_diagnosis': {
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        const diagnosis = await this.projects.readMetadata(project, 'project-diagnosis.json', null);
+        return { ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}), projectId: project.id, diagnosis };
+      }
+
+      case 'get_advisor': {
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        const advisor = await this.projects.readMetadata(project, 'builder-advisor.json', null);
+        return { ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}), projectId: project.id, advisor };
+      }
+
+      case 'get_release_state': {
+        const { project, crossProjectSource } = this.#resolveTargetProject(args, opts);
+        const pending = await this.projects.readMetadata(project, 'release-pending.json', null);
+        const gh = await this.projects.readMetadata(project, 'release-state.json', null);
+        return { ...(crossProjectSource ? { _sourceProject: crossProjectSource } : {}), projectId: project.id, pending, release: gh };
+      }
+
+      default:
+        throw Object.assign(new Error(`Unknown read tool: ${name}`), { code: 'UNKNOWN_TOOL' });
+    }
+  }
+}
+
+export default PanelReadTools;

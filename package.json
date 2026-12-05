@@ -1,0 +1,31 @@
+{
+  "name": "pi-app-factory",
+  "version": "1.14.6",
+  "private": true,
+  "type": "module",
+  "description": "App Builder \u2014 Pi SoloHost. Idea in, working SoloHost app out.",
+  "scripts": {
+    "start": "node src/server.js",
+    "build": "node --check src/server.js",
+    "lint": "node --test tests/no-undeclared-identifiers.test.js",
+    "test": "node --test --test-concurrency=2 tests/*.test.js",
+    "test:engineering": "node --test --test-concurrency=2 tests/engineering-*.test.js",
+    "sim": "node sim-harness/run-all.mjs",
+    "test:a": "node --test tests/outcomes-schema-path.test.js",
+    "sim:panel": "node sim-harness/panel-sim.mjs",
+    "sim:panel-live": "node sim-harness/panel-live.mjs",
+    "verify:device": "node scripts/verify-device.mjs",
+    "bench:engineering": "node scripts/engineering-benchmark.mjs",
+    "eval:ai-repair": "node scripts/eval-ai-repair.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@octokit/rest": "^21.1.1",
+    "acorn": "^8.14.0",
+    "acorn-walk": "^8.3.4",
+    "playwright": "^1.63.0",
+    "yaml": "^2.6.1"
+  }
+}
