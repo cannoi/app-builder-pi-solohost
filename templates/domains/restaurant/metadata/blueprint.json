@@ -1,0 +1,320 @@
+{
+  "version": "1.0",
+  "appName": "Restaurant & Table Booking",
+  "summary": "Restaurant & Table Booking: Coordinate guest reservations, party sizes, table assignments, and service statuses.",
+  "industry": "restaurant",
+  "domainPackId": "domain-restaurant",
+  "designPreset": "hospitality-bistro",
+  "targetUsers": "Restaurant hosts, waiters, and kitchen staff",
+  "roles": [
+    {
+      "id": "manager",
+      "name": "Floor Manager",
+      "permissions": [
+        "*"
+      ]
+    },
+    {
+      "id": "host",
+      "name": "Host / Server",
+      "permissions": [
+        "read",
+        "create",
+        "update"
+      ]
+    }
+  ],
+  "features": {
+    "core": [
+      "Real-time summary dashboard",
+      "Searchable, filterable, paginated list",
+      "Create, edit, detail view, delete in SQLite",
+      "JSON backup/restore & 1-click theme switch"
+    ],
+    "optional": [
+      "Add 9 Pi languages",
+      "Dark/Light theme"
+    ]
+  },
+  "journeys": [
+    {
+      "name": "Primary flow",
+      "steps": [
+        "Open dashboard",
+        "Search or create record",
+        "Verify data persists"
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "name": "reservations",
+      "label": "Table Reservations",
+      "fields": [
+        {
+          "name": "guest_name",
+          "label": "Guest Name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "party_size",
+          "label": "Party Size",
+          "type": "number",
+          "required": true,
+          "default": 2
+        },
+        {
+          "name": "table_no",
+          "label": "Table",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "time_slot",
+          "label": "Time Slot",
+          "type": "datetime",
+          "required": true
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "type": "enum",
+          "required": true,
+          "options": [
+            "booked",
+            "seated",
+            "completed",
+            "cancelled"
+          ],
+          "default": "booked"
+        }
+      ],
+      "constraints": [],
+      "relations": []
+    }
+  ],
+  "screens": [
+    {
+      "id": "dashboard",
+      "title": "Dashboard",
+      "purpose": "Key metrics and recent activity",
+      "entity": "reservations",
+      "components": [
+        "card",
+        "badge",
+        "skeleton"
+      ]
+    },
+    {
+      "id": "list",
+      "title": "Records",
+      "purpose": "Search, filter, sort, and paginate",
+      "entity": "reservations",
+      "components": [
+        "input",
+        "select",
+        "table",
+        "modal",
+        "empty-state"
+      ]
+    },
+    {
+      "id": "detail",
+      "title": "Detail",
+      "purpose": "Inspect and update individual records",
+      "entity": "reservations",
+      "components": [
+        "card",
+        "form",
+        "toast"
+      ]
+    },
+    {
+      "id": "settings",
+      "title": "Settings",
+      "purpose": "Language selector, 1-click theme swap, backup & restore",
+      "entity": "reservations",
+      "components": [
+        "select",
+        "btn",
+        "card"
+      ]
+    }
+  ],
+  "api": [
+    {
+      "method": "GET",
+      "path": "/health",
+      "entity": null,
+      "summary": "Liveness probe",
+      "requestSchema": null,
+      "responseSchema": {
+        "ok": "boolean"
+      },
+      "errorCodes": [
+        500
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/ready",
+      "entity": null,
+      "summary": "Database readiness probe",
+      "requestSchema": null,
+      "responseSchema": {
+        "ok": "boolean",
+        "db": "string"
+      },
+      "errorCodes": [
+        503
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup",
+      "entity": null,
+      "summary": "Export JSON backup",
+      "requestSchema": null,
+      "responseSchema": {
+        "version": "string",
+        "data": "object"
+      },
+      "errorCodes": [
+        500
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/restore",
+      "entity": null,
+      "summary": "Restore JSON backup",
+      "requestSchema": {
+        "data": "object"
+      },
+      "responseSchema": {
+        "ok": "boolean"
+      },
+      "errorCodes": [
+        400,
+        500
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/reservations",
+      "entity": "reservations",
+      "summary": "List Table Reservations",
+      "requestSchema": null,
+      "responseSchema": {
+        "items": "array",
+        "total": "number"
+      },
+      "errorCodes": [
+        500
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/reservations",
+      "entity": "reservations",
+      "summary": "Create Table Reservations",
+      "requestSchema": {
+        "required": [
+          "guest_name",
+          "party_size",
+          "table_no",
+          "time_slot",
+          "status"
+        ]
+      },
+      "responseSchema": {
+        "item": "object"
+      },
+      "errorCodes": [
+        400,
+        500
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/reservations/:id",
+      "entity": "reservations",
+      "summary": "Update Table Reservations",
+      "requestSchema": {},
+      "responseSchema": {
+        "item": "object"
+      },
+      "errorCodes": [
+        400,
+        404,
+        500
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/reservations/:id",
+      "entity": "reservations",
+      "summary": "Delete Table Reservations",
+      "requestSchema": null,
+      "responseSchema": {
+        "ok": "boolean"
+      },
+      "errorCodes": [
+        404,
+        500
+      ]
+    }
+  ],
+  "businessRules": [
+    "Party size must be at least 1.",
+    "Seated reservations occupy active table counters."
+  ],
+  "security": {
+    "authRequired": false,
+    "rolesProtected": false,
+    "validation": true,
+    "passwordHash": "none",
+    "sessionCookie": "none"
+  },
+  "acceptance": [
+    {
+      "id": "acc_ui_render",
+      "level": "MUST",
+      "description": "All primary screens render cleanly across desktop, tablet, and mobile viewports",
+      "verifiableBy": "ui_render"
+    },
+    {
+      "id": "acc_crud_persist",
+      "level": "MUST",
+      "description": "Create and list Table Reservations records and keep data after server restart",
+      "verifiableBy": "persistence_restart"
+    },
+    {
+      "id": "acc_validation",
+      "level": "MUST",
+      "description": "Invalid input returns HTTP 400 and shows inline error message in the UI",
+      "verifiableBy": "api_crud"
+    },
+    {
+      "id": "acc_theme_i18n",
+      "level": "SHOULD",
+      "description": "Users can switch theme presets and languages with one click",
+      "verifiableBy": "ui_click"
+    }
+  ],
+  "deployment": {
+    "runtime": "node-http-zero-build",
+    "database": "node:sqlite",
+    "host": "0.0.0.0",
+    "port": 8080,
+    "dataVolume": "/data",
+    "backupRestore": true,
+    "solohostPrimaryUi": true
+  },
+  "languages": [
+    "en"
+  ],
+  "updatedAt": "2026-12-10T08:04:17.574Z",
+  "blueprintHash": "85a26239628d81d2"
+}

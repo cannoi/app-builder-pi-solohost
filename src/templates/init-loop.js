@@ -1,0 +1,208 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { evaluateProductDepth } from '../jobs/product-checklist.js';
+import { buildCustomizePrompt } from './first-run-quality.js';
+
+const MAX_ROUNDS = 4;
+
+async function fileExists(p) {
+  try { await fs.access(p); return true; } catch { return false; }
+}
+
+export async function assessProjectCompleteness(sourceDir) {
+  const checks = {
+    hasPackageJson: await fileExists(path.join(sourceDir, 'package.json')),
+    hasDockerfile: await fileExists(path.join(sourceDir, 'Dockerfile')),
+    hasCompose: await fileExists(path.join(sourceDir, 'docker-compose.yml')),
+    hasConfigOptions: await fileExists(path.join(sourceDir, 'config_options.yml')),
+    hasServer: await fileExists(path.join(sourceDir, 'src', 'server.js'))
+      || await fileExists(path.join(sourceDir, 'server.js')),
+    hasPublic: await fileExists(path.join(sourceDir, 'public', 'index.html'))
+      || await fileExists(path.join(sourceDir, 'index.html')),
+  };
+  let healthOk = false;
+  for (const rel of ['src/server.js', 'server.js']) {
+    const p = path.join(sourceDir, rel);
+    if (!(await fileExists(p))) continue;
+    try {
+      const txt = await fs.readFile(p, 'utf8');
+      if (/\/health/.test(txt)) healthOk = true;
+    } catch { /* ignore */ }
+  }
+  checks.hasHealth = healthOk;
+  const depth = await evaluateProductDepth(sourceDir, {});
+  const missing = ['hasDockerfile', 'hasCompose', 'hasConfigOptions'].filter((k) => !checks[k]);
+  return {
+    checks,
+    missing,
+    fileCount: depth.metrics?.files ?? 0,
+    score: depth.score,
+    depth,
+    usable: missing.length === 0 && depth.ok,
+  };
+}
+
+import { createHash } from 'node:crypto';
+
+const customizationCache = new Map();
+
+async function quickSourceHash(sourceDir) {
+  const h = createHash('sha256');
+  for (const rel of ['package.json', 'src/server.js', 'server.js', 'public/index.html', 'public/app.js']) {
+    const txt = await fs.readFile(path.join(sourceDir, rel), 'utf8').catch(() => '');
+    if (txt) h.update(`${rel}:${txt.length}:${txt.slice(0, 512)}|`);
+  }
+  return h.digest('hex').slice(0, 16);
+}
+
+export async function runInitQualityLoop({
+  project, projects, idea, templateId, emit, improveProject, testAndMaybeFix, hasAi = false, maxRounds = MAX_ROUNDS, blueprintHash = null,
+} = {}) {
+  const sourceDir = projects.sourceDir(project.slug);
+  const roundsCap = Math.max(1, Math.min(MAX_ROUNDS, Number(maxRounds) || MAX_ROUNDS));
+  const rounds = [];
+  let assessment = await assessProjectCompleteness(sourceDir);
+  rounds.push({ round: 0, phase: 'baseline', score: assessment.score, usable: assessment.usable, issues: assessment.depth?.issues });
+
+  const sHash = await quickSourceHash(sourceDir);
+  const cacheKey = blueprintHash ? `${blueprintHash}:${sHash}` : null;
+  if (cacheKey && assessment.usable && customizationCache.has(cacheKey)) {
+    return {
+      ok: true,
+      customized: true,
+      cached: true,
+      assessment,
+      rounds,
+      roundsRun: 0,
+      blockedReason: null,
+      mode: 'blueprint-source-cache',
+    };
+  }
+
+  if (!hasAi) {
+    try { await testAndMaybeFix?.(projects.get(project.id), emit); } catch { /* optional */ }
+    assessment = await assessProjectCompleteness(sourceDir);
+    rounds.push({ round: 0, phase: 'no-ai-test', score: assessment.score, usable: assessment.usable });
+    return {
+      ok: assessment.usable,
+      assessment,
+      rounds,
+      roundsRun: 0,
+      mode: 'template-baseline-only',
+      blockedReason: assessment.usable ? null : 'AI is not configured and the template did not meet the product quality gate.',
+    };
+  }
+
+  let stalledCount = 0;
+  let lastSig = `${assessment.score}:${(assessment.depth?.issues || []).join(',')}:`;
+  let stalledReason = null;
+  let customized = false;
+  const fatalAiErrRe = /No verified AI model is available|Connect a provider or refresh its models|No active AI key|API key is not configured|AI authentication failed/i;
+
+  for (let i = 1; i <= roundsCap; i += 1) {
+    if (assessment.usable && customized && i > 1) break;
+    const prompt = buildCustomizePrompt({ idea, templateId, phase: i, assessment });
+    emit?.('init_loop', 'running', `Quality phase ${i}/${roundsCap} (professional UI + domain features)…`);
+    let testErr = '';
+    let improveFailed = false;
+    let stopForFatalAi = false;
+    let improveTested = null;
+    try {
+      const improveRes = await improveProject(projects.get(project.id), prompt, emit, { initQualityLoop: true });
+      improveTested = improveRes?.tested || null;
+      const touched = Array.isArray(improveRes?.files) ? improveRes.files : [];
+      const appFiles = touched.filter((f) => {
+        const p = String(typeof f === 'string' ? f : f?.path || '').trim();
+        return p && !/^solohost\//i.test(p) && !/^(?:docker-compose\.ya?ml|config_options\.ya?ml)$/i.test(p);
+      });
+      const outcome = String(improveRes?.outcome || '').toUpperCase();
+      const errDetail = String(improveRes?.brief || improveRes?.explanation || '');
+      if (improveRes === undefined || (outcome === 'APPLIED' && appFiles.length > 0)) {
+        customized = true;
+        try {
+          const metaPath = path.join(sourceDir, '.builder-template.json');
+          const raw = await fs.readFile(metaPath, 'utf8');
+          const meta = JSON.parse(raw);
+          meta.originalTemplateUntouched = false;
+          meta.customizedAt = new Date().toISOString();
+          meta.customizedRound = i;
+          await fs.writeFile(metaPath, JSON.stringify(meta, null, 2));
+        } catch { /* optional stamp */ }
+      } else if (outcome === 'NEEDS_ACTION' && fatalAiErrRe.test(errDetail)) {
+        improveFailed = true;
+        stopForFatalAi = true;
+        stalledReason = errDetail.slice(0, 300);
+      } else if (outcome === 'FAILED' || outcome === 'ROLLED_BACK' || outcome === 'NEEDS_ACTION') {
+        improveFailed = true;
+      }
+      rounds.push({
+        round: i,
+        phase: stopForFatalAi ? 'improve_fatal' : 'improve',
+        outcome: outcome || 'done',
+        filesChanged: appFiles.length,
+        customized,
+        ...(stopForFatalAi ? { error: stalledReason } : {}),
+      });
+    } catch (err) {
+      improveFailed = true;
+      const errMsg = String(err.message || err).slice(0, 300);
+      if (['AI_NO_KEY', 'AI_AUTH', 'AI_QUOTA', 'AI_MODEL_UNAVAILABLE', 'AI_RATE_LIMIT'].includes(err?.code) || fatalAiErrRe.test(errMsg)) {
+        stopForFatalAi = true;
+        stalledReason = errMsg;
+      }
+      rounds.push({ round: i, phase: stopForFatalAi ? 'improve_fatal' : 'improve_error', error: errMsg });
+    }
+    if (stopForFatalAi) {
+      emit?.('init_loop', 'done', stalledReason || 'Stopped early due to AI provider/model configuration error.');
+      break;
+    }
+    const alreadyVerifiedInImprove = Boolean(
+      !improveFailed
+      && improveTested
+      && !improveTested.skipped
+      && (improveTested.staticResult || improveTested.runtimeResult || improveTested.preview),
+    );
+    if (alreadyVerifiedInImprove) {
+      rounds.push({ round: i, phase: 'test', tested: 'reused-from-improve' });
+    } else {
+      try {
+        const tested = await testAndMaybeFix?.(projects.get(project.id), emit);
+        rounds.push({ round: i, phase: 'test', tested: tested?.status || 'done' });
+      } catch (err) {
+        testErr = String(err.message || err).slice(0, 200);
+        rounds.push({ round: i, phase: 'test_error', error: testErr });
+      }
+    }
+    assessment = await assessProjectCompleteness(sourceDir);
+    rounds.push({ round: i, phase: 'assess', score: assessment.score, usable: assessment.usable, issues: assessment.depth?.issues });
+    if (assessment.usable && (customized || (!improveFailed && i >= 2))) break;
+
+    const sig = `${assessment.score}:${(assessment.depth?.issues || []).join(',')}:${testErr.slice(0, 80)}:${improveFailed ? 'err' : ''}`;
+    if (sig === lastSig) {
+      stalledCount += 1;
+    } else {
+      stalledCount = 0;
+      lastSig = sig;
+    }
+    if (stalledCount >= 2) {
+      stalledReason = `Stopped early after round ${i} (no score/checklist improvement across 2 consecutive rounds).`;
+      emit?.('init_loop', 'done', stalledReason);
+      break;
+    }
+  }
+  if (cacheKey && assessment.usable && customized) {
+    customizationCache.set(cacheKey, true);
+  }
+  return {
+    ok: assessment.usable,
+    customized,
+    assessment,
+    rounds,
+    roundsRun: rounds.filter((r) => r.phase === 'assess').length,
+    maxRounds: roundsCap,
+    blockedReason: assessment.usable ? null : (stalledReason || 'quality requirements remain unmet'),
+    mode: 'ai-quality-loop',
+  };
+}
+
+export default { assessProjectCompleteness, runInitQualityLoop };

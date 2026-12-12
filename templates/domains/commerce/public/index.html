@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{APP_NAME}}</title>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/components.css">
+  <link rel="stylesheet" href="/layout.css">
+</head>
+<body>
+  <div id="appShell" class="app-shell layout-sidebar_admin">
+    <nav class="app-sidebar" aria-label="Main navigation">
+      <div class="form-group" style="margin-bottom: var(--space-2);">
+        <strong id="brandTitle" style="font-size: 1.05rem;">{{APP_NAME}}</strong>
+      </div>
+      <button type="button" class="nav-link active" data-screen="dashboard" aria-current="page">
+        <span data-i18n="nav.dashboard">Dashboard</span>
+      </button>
+      <button type="button" class="nav-link" data-screen="list">
+        <span data-i18n="nav.list">Records</span>
+      </button>
+      <button type="button" class="nav-link" data-screen="detail">
+        <span data-i18n="nav.detail">Detail</span>
+      </button>
+      <button type="button" class="nav-link" data-screen="settings">
+        <span data-i18n="nav.settings">Settings</span>
+      </button>
+    </nav>
+
+    <div>
+      <header class="app-topbar">
+        <h1 id="screenHeading" style="margin:0;font-size:1.25rem;">Dashboard</h1>
+        <div style="display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap;">
+          <select id="quickLangSelect" class="select" style="width:auto;min-width:110px;" aria-label="Language"></select>
+          <button type="button" id="themeModeBtn" class="btn btn-secondary" aria-label="Toggle dark mode">🌙</button>
+          <button type="button" id="openCreateModalBtn" class="btn btn-primary" data-i18n="action.add">+ Add New</button>
+        </div>
+      </header>
+
+      <main class="app-main" id="mainContent">
+        <div id="statusToast" class="toast" hidden role="status" aria-live="polite"></div>
+
+        <!-- Screen 1: Dashboard -->
+        <section id="screen-dashboard" class="screen-panel">
+          <div id="kpiGrid" class="kpi-grid"></div>
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-3);gap:var(--space-2);flex-wrap:wrap;">
+              <h2 style="margin:0;font-size:1.1rem;" data-i18n="dashboard.recent">Recent Activity</h2>
+              <button type="button" id="dashGoListBtn" class="btn btn-secondary" data-i18n="dashboard.viewAll">View all records</button>
+            </div>
+            <div id="recentListWrap"></div>
+          </div>
+        </section>
+
+        <!-- Screen 2: List (Search, Filter, Sort, Pagination) -->
+        <section id="screen-list" class="screen-panel" hidden>
+          <div class="card" style="margin-bottom:var(--space-4);">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:var(--space-3);">
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="searchInput" data-i18n="list.search">Search</label>
+                <input id="searchInput" class="input" type="search" placeholder="Search…">
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="statusFilter" data-i18n="list.filter">Status Filter</label>
+                <select id="statusFilter" class="select">
+                  <option value="">All</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="sortSelect" data-i18n="list.sort">Sort</label>
+                <select id="sortSelect" class="select">
+                  <option value="updated_desc">Newest updated</option>
+                  <option value="title_asc">Name A–Z</option>
+                  <option value="updated_asc">Oldest updated</option>
+                </select>
+              </div>
+            </div>
+          </div>
+          <div id="listLoading" class="card" hidden>
+            <div class="skeleton" style="width:70%;margin-bottom:var(--space-2);"></div>
+            <div class="skeleton" style="width:45%;"></div>
+          </div>
+          <div id="listTableContainer"></div>
+          <div id="paginationBar" style="display:flex;justify-content:space-between;align-items:center;margin-top:var(--space-4);gap:var(--space-2);">
+            <button type="button" id="prevPageBtn" class="btn btn-secondary">←</button>
+            <span id="pageIndicator" class="badge">1 / 1</span>
+            <button type="button" id="nextPageBtn" class="btn btn-secondary">→</button>
+          </div>
+        </section>
+
+        <!-- Screen 3: Detail View -->
+        <section id="screen-detail" class="screen-panel" hidden>
+          <div id="detailCard" class="card"></div>
+        </section>
+
+        <!-- Screen 4: Settings (Theme Presets + i18n + Backup/Restore) -->
+        <section id="screen-settings" class="screen-panel" hidden>
+          <div class="card" style="margin-bottom:var(--space-4);">
+            <h2 style="margin-top:0;font-size:1.1rem;" data-i18n="settings.styleTitle">Visual Style (Instant · 0 AI calls)</h2>
+            <div id="presetButtonsRow" style="display:flex;flex-wrap:wrap;gap:var(--space-2);margin-bottom:var(--space-3);"></div>
+          </div>
+
+          <div class="card" style="margin-bottom:var(--space-4);">
+            <h2 style="margin-top:0;font-size:1.1rem;" data-i18n="settings.langTitle">Language & Pi 9-Language Pack</h2>
+            <p style="margin-top:0;color:var(--text-muted);" data-i18n="settings.langDesc">Switch interface language or enable all 9 Pi languages including RTL Arabic.</p>
+            <button type="button" id="addPi9Btn" class="btn btn-secondary" data-i18n="settings.addPi9">🌐 Add 9 Pi Languages</button>
+          </div>
+
+          <div class="card">
+            <h2 style="margin-top:0;font-size:1.1rem;" data-i18n="settings.backupTitle">Backup & Restore Data</h2>
+            <div style="display:flex;flex-wrap:wrap;gap:var(--space-2);">
+              <button type="button" id="exportBackupBtn" class="btn btn-secondary" data-i18n="settings.export">⬇ Export JSON Backup</button>
+              <label class="btn btn-secondary" style="cursor:pointer;">
+                <span data-i18n="settings.restore">⬆ Restore JSON</span>
+                <input id="restoreBackupInput" type="file" accept=".json,application/json" hidden>
+              </label>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Add / Edit Record Modal -->
+  <div id="recordModalBackdrop" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-4);">
+        <h2 id="modalTitle" style="margin:0;font-size:1.15rem;">Add Record</h2>
+        <button type="button" id="closeModalBtn" class="btn btn-secondary" aria-label="Close">✕</button>
+      </div>
+      <form id="recordForm" novalidate>
+        <div id="formFieldsContainer"></div>
+        <div id="formGlobalError" class="form-error" role="alert" hidden></div>
+        <div style="display:flex;justify-content:flex-end;gap:var(--space-2);margin-top:var(--space-4);">
+          <button type="button" id="cancelModalBtn" class="btn btn-secondary" data-i18n="action.cancel">Cancel</button>
+          <button type="submit" id="saveRecordBtn" class="btn btn-primary" data-i18n="action.save">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

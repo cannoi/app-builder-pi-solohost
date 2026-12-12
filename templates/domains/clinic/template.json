@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "id": "domain-clinic",
+  "domain": "clinic",
+  "version": "1.24.0",
+  "name": "Clinic & Veterinary Care",
+  "description": "Manage patient & pet records, owners, clinical notes, and appointments in SQLite.",
+  "category": "business-crm",
+  "kind": "source",
+  "tags": [
+    "clinic",
+    "veterinary",
+    "vet",
+    "pet",
+    "hospital",
+    "patients",
+    "appointments",
+    "thu-y",
+    "phong-kham"
+  ],
+  "features": [
+    "Real-time summary dashboard",
+    "Searchable, filterable, paginated list",
+    "Create, edit, detail view, delete in SQLite",
+    "JSON backup/restore & 1-click theme switch"
+  ],
+  "designSystem": {
+    "preset": "clinical-calm",
+    "wcagAA": true,
+    "responsiveBreakpoints": [
+      1024,
+      640,
+      390
+    ],
+    "rtlSupported": true
+  },
+  "frontend": {
+    "stack": "zero-build-html-css-esm",
+    "screens": [
+      "dashboard",
+      "list",
+      "detail",
+      "settings"
+    ]
+  },
+  "backend": {
+    "stack": "node-http-esm",
+    "port": 8080,
+    "host": "0.0.0.0"
+  },
+  "db": {
+    "engine": "node:sqlite",
+    "volume": "/data",
+    "migrations": "idempotent"
+  },
+  "api": [
+    "GET /health",
+    "GET /ready",
+    "GET /api/backup",
+    "POST /api/restore",
+    "GET /api/patients",
+    "POST /api/patients",
+    "PUT /api/patients/:id",
+    "DELETE /api/patients/:id",
+    "GET /api/appointments",
+    "POST /api/appointments",
+    "PUT /api/appointments/:id",
+    "DELETE /api/appointments/:id"
+  ],
+  "security": {
+    "nonRoot": true,
+    "loopbackHostPort": true,
+    "validation": true
+  },
+  "responsive": true,
+  "solohost": true,
+  "completeSoloHostApp": true,
+  "instantiable": true,
+  "sourcePresent": true,
+  "qa": {
+    "backendScore": 100,
+    "persistenceRestart": true,
+    "visualScore": null,
+    "visualStatus": "NOT_TESTED",
+    "designLintScore": 100,
+    "verifiedAt": "2026-12-10T08:04:17.048Z",
+    "evidence": [
+      "backend-qa:PASS:100/100:restart=true",
+      "design-token-lint:PASS:100/100"
+    ]
+  }
+}

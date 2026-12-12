@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "id": "domain-finance",
+  "domain": "finance",
+  "version": "1.24.0",
+  "name": "Personal Finance & Ledger",
+  "description": "Record income, expenses, categories, and balances with persistent SQLite reporting.",
+  "category": "finance-payment",
+  "kind": "source",
+  "tags": [
+    "finance",
+    "ledger",
+    "budget",
+    "expense",
+    "income",
+    "tai-chinh",
+    "thu-chi"
+  ],
+  "features": [
+    "Real-time summary dashboard",
+    "Searchable, filterable, paginated list",
+    "Create, edit, detail view, delete in SQLite",
+    "JSON backup/restore & 1-click theme switch"
+  ],
+  "designSystem": {
+    "preset": "fintech-ledger",
+    "wcagAA": true,
+    "responsiveBreakpoints": [
+      1024,
+      640,
+      390
+    ],
+    "rtlSupported": true
+  },
+  "frontend": {
+    "stack": "zero-build-html-css-esm",
+    "screens": [
+      "dashboard",
+      "list",
+      "detail",
+      "settings"
+    ]
+  },
+  "backend": {
+    "stack": "node-http-esm",
+    "port": 8080,
+    "host": "0.0.0.0"
+  },
+  "db": {
+    "engine": "node:sqlite",
+    "volume": "/data",
+    "migrations": "idempotent"
+  },
+  "api": [
+    "GET /health",
+    "GET /ready",
+    "GET /api/backup",
+    "POST /api/restore",
+    "GET /api/transactions",
+    "POST /api/transactions",
+    "PUT /api/transactions/:id",
+    "DELETE /api/transactions/:id"
+  ],
+  "security": {
+    "nonRoot": true,
+    "loopbackHostPort": true,
+    "validation": true
+  },
+  "responsive": true,
+  "solohost": true,
+  "completeSoloHostApp": true,
+  "instantiable": true,
+  "sourcePresent": true,
+  "qa": {
+    "backendScore": 100,
+    "persistenceRestart": true,
+    "visualScore": null,
+    "visualStatus": "NOT_TESTED",
+    "designLintScore": 100,
+    "verifiedAt": "2026-12-10T08:04:19.589Z",
+    "evidence": [
+      "backend-qa:PASS:100/100:restart=true",
+      "design-token-lint:PASS:100/100"
+    ]
+  }
+}

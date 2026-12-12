@@ -1,0 +1,314 @@
+{
+  "version": "1.0",
+  "appName": "Education & Course Manager",
+  "summary": "Education & Course Manager: Organize courses, instructors, schedules, and student enrollment in persistent SQLite.",
+  "industry": "education",
+  "domainPackId": "domain-education",
+  "designPreset": "education-crisp",
+  "targetUsers": "Teachers, tutors, and students",
+  "roles": [
+    {
+      "id": "teacher",
+      "name": "Instructor",
+      "permissions": [
+        "*"
+      ]
+    },
+    {
+      "id": "student",
+      "name": "Student",
+      "permissions": [
+        "read"
+      ]
+    }
+  ],
+  "features": {
+    "core": [
+      "Real-time summary dashboard",
+      "Searchable, filterable, paginated list",
+      "Create, edit, detail view, delete in SQLite",
+      "JSON backup/restore & 1-click theme switch"
+    ],
+    "optional": [
+      "Add 9 Pi languages",
+      "Dark/Light theme"
+    ]
+  },
+  "journeys": [
+    {
+      "name": "Primary flow",
+      "steps": [
+        "Open dashboard",
+        "Search or create record",
+        "Verify data persists"
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "name": "courses",
+      "label": "Courses & Classes",
+      "fields": [
+        {
+          "name": "title",
+          "label": "Course Title",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "instructor",
+          "label": "Instructor",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "schedule",
+          "label": "Schedule",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "enrolled",
+          "label": "Enrolled Count",
+          "type": "number",
+          "required": false,
+          "default": 0
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "type": "enum",
+          "required": true,
+          "options": [
+            "open",
+            "in_progress",
+            "completed"
+          ],
+          "default": "open"
+        }
+      ],
+      "constraints": [],
+      "relations": []
+    }
+  ],
+  "screens": [
+    {
+      "id": "dashboard",
+      "title": "Dashboard",
+      "purpose": "Key metrics and recent activity",
+      "entity": "courses",
+      "components": [
+        "card",
+        "badge",
+        "skeleton"
+      ]
+    },
+    {
+      "id": "list",
+      "title": "Records",
+      "purpose": "Search, filter, sort, and paginate",
+      "entity": "courses",
+      "components": [
+        "input",
+        "select",
+        "table",
+        "modal",
+        "empty-state"
+      ]
+    },
+    {
+      "id": "detail",
+      "title": "Detail",
+      "purpose": "Inspect and update individual records",
+      "entity": "courses",
+      "components": [
+        "card",
+        "form",
+        "toast"
+      ]
+    },
+    {
+      "id": "settings",
+      "title": "Settings",
+      "purpose": "Language selector, 1-click theme swap, backup & restore",
+      "entity": "courses",
+      "components": [
+        "select",
+        "btn",
+        "card"
+      ]
+    }
+  ],
+  "api": [
+    {
+      "method": "GET",
+      "path": "/health",
+      "entity": null,
+      "summary": "Liveness probe",
+      "requestSchema": null,
+      "responseSchema": {
+        "ok": "boolean"
+      },
+      "errorCodes": [
+        500
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/ready",
+      "entity": null,
+      "summary": "Database readiness probe",
+      "requestSchema": null,
+      "responseSchema": {
+        "ok": "boolean",
+        "db": "string"
+      },
+      "errorCodes": [
+        503
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup",
+      "entity": null,
+      "summary": "Export JSON backup",
+      "requestSchema": null,
+      "responseSchema": {
+        "version": "string",
+        "data": "object"
+      },
+      "errorCodes": [
+        500
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/restore",
+      "entity": null,
+      "summary": "Restore JSON backup",
+      "requestSchema": {
+        "data": "object"
+      },
+      "responseSchema": {
+        "ok": "boolean"
+      },
+      "errorCodes": [
+        400,
+        500
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/courses",
+      "entity": "courses",
+      "summary": "List Courses & Classes",
+      "requestSchema": null,
+      "responseSchema": {
+        "items": "array",
+        "total": "number"
+      },
+      "errorCodes": [
+        500
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/courses",
+      "entity": "courses",
+      "summary": "Create Courses & Classes",
+      "requestSchema": {
+        "required": [
+          "title",
+          "instructor",
+          "status"
+        ]
+      },
+      "responseSchema": {
+        "item": "object"
+      },
+      "errorCodes": [
+        400,
+        500
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/courses/:id",
+      "entity": "courses",
+      "summary": "Update Courses & Classes",
+      "requestSchema": {},
+      "responseSchema": {
+        "item": "object"
+      },
+      "errorCodes": [
+        400,
+        404,
+        500
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/courses/:id",
+      "entity": "courses",
+      "summary": "Delete Courses & Classes",
+      "requestSchema": null,
+      "responseSchema": {
+        "ok": "boolean"
+      },
+      "errorCodes": [
+        404,
+        500
+      ]
+    }
+  ],
+  "businessRules": [
+    "Active courses show schedule and enrollment summary."
+  ],
+  "security": {
+    "authRequired": false,
+    "rolesProtected": false,
+    "validation": true,
+    "passwordHash": "none",
+    "sessionCookie": "none"
+  },
+  "acceptance": [
+    {
+      "id": "acc_ui_render",
+      "level": "MUST",
+      "description": "All primary screens render cleanly across desktop, tablet, and mobile viewports",
+      "verifiableBy": "ui_render"
+    },
+    {
+      "id": "acc_crud_persist",
+      "level": "MUST",
+      "description": "Create and list Courses & Classes records and keep data after server restart",
+      "verifiableBy": "persistence_restart"
+    },
+    {
+      "id": "acc_validation",
+      "level": "MUST",
+      "description": "Invalid input returns HTTP 400 and shows inline error message in the UI",
+      "verifiableBy": "api_crud"
+    },
+    {
+      "id": "acc_theme_i18n",
+      "level": "SHOULD",
+      "description": "Users can switch theme presets and languages with one click",
+      "verifiableBy": "ui_click"
+    }
+  ],
+  "deployment": {
+    "runtime": "node-http-zero-build",
+    "database": "node:sqlite",
+    "host": "0.0.0.0",
+    "port": 8080,
+    "dataVolume": "/data",
+    "backupRestore": true,
+    "solohostPrimaryUi": true
+  },
+  "languages": [
+    "en"
+  ],
+  "updatedAt": "2026-12-10T08:04:17.052Z",
+  "blueprintHash": "9853f0b7cd141f07"
+}

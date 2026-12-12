@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "id": "domain-education",
+  "domain": "education",
+  "version": "1.24.0",
+  "name": "Education & Course Manager",
+  "description": "Organize courses, instructors, schedules, and student enrollment in persistent SQLite.",
+  "category": "education-knowledge",
+  "kind": "source",
+  "tags": [
+    "education",
+    "courses",
+    "class",
+    "students",
+    "lms",
+    "giao-duc",
+    "lop-hoc"
+  ],
+  "features": [
+    "Real-time summary dashboard",
+    "Searchable, filterable, paginated list",
+    "Create, edit, detail view, delete in SQLite",
+    "JSON backup/restore & 1-click theme switch"
+  ],
+  "designSystem": {
+    "preset": "education-crisp",
+    "wcagAA": true,
+    "responsiveBreakpoints": [
+      1024,
+      640,
+      390
+    ],
+    "rtlSupported": true
+  },
+  "frontend": {
+    "stack": "zero-build-html-css-esm",
+    "screens": [
+      "dashboard",
+      "list",
+      "detail",
+      "settings"
+    ]
+  },
+  "backend": {
+    "stack": "node-http-esm",
+    "port": 8080,
+    "host": "0.0.0.0"
+  },
+  "db": {
+    "engine": "node:sqlite",
+    "volume": "/data",
+    "migrations": "idempotent"
+  },
+  "api": [
+    "GET /health",
+    "GET /ready",
+    "GET /api/backup",
+    "POST /api/restore",
+    "GET /api/courses",
+    "POST /api/courses",
+    "PUT /api/courses/:id",
+    "DELETE /api/courses/:id"
+  ],
+  "security": {
+    "nonRoot": true,
+    "loopbackHostPort": true,
+    "validation": true
+  },
+  "responsive": true,
+  "solohost": true,
+  "completeSoloHostApp": true,
+  "instantiable": true,
+  "sourcePresent": true,
+  "qa": {
+    "backendScore": 100,
+    "persistenceRestart": true,
+    "visualScore": null,
+    "visualStatus": "NOT_TESTED",
+    "designLintScore": 100,
+    "verifiedAt": "2026-12-10T08:04:17.571Z",
+    "evidence": [
+      "backend-qa:PASS:100/100:restart=true",
+      "design-token-lint:PASS:100/100"
+    ]
+  }
+}

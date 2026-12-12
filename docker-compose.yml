@@ -1,0 +1,128 @@
+services:
+  app-builder:
+    image: ghcr.io/cannoi/app-builder-pi-solohost:1.25.1
+    pull_policy: always
+    restart: unless-stopped
+    shm_size: "512m"
+    labels:
+      pi.ui.primary: "true"
+    ports:
+      - "127.0.0.1:31881:8080"
+    environment:
+      PREVIEW_MODE: "auto"
+      PREVIEW_ONLINE: "true"
+      HOST_PORT: "31881"
+      NODE_OPTIONS: "--dns-result-order=ipv4first"
+      ENGINEERING_TOOLKIT: "on"
+      BUILDER_SANDBOX_MODE: "auto"
+      BUILDER_SANDBOX_WORKER_URL: "http://sandbox-egress:3128/worker"
+      BUILDER_SANDBOX_WORKER_TOKEN_FILE: "/app/workspace/sandbox-auth/worker-token"
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      PLAYWRIGHT_CHROMIUM_EXECUTABLE: "/usr/bin/chromium"
+    volumes:
+      - builder_data:/app/data
+      - builder_sandbox_auth:/app/workspace/sandbox-auth:ro
+    networks:
+      - default
+      - builder_worker_access
+    depends_on:
+      sandbox-worker:
+        condition: service_started
+    dns:
+      - "8.8.8.8"
+      - "1.1.1.1"
+
+
+  sandbox-worker:
+    image: ghcr.io/cannoi/app-builder-pi-solohost:1.25.1
+    pull_policy: always
+    restart: unless-stopped
+    command: ["node", "src/runtime/sandbox-worker-server.js"]
+    user: "0:0"
+    read_only: true
+    init: true
+    shm_size: "256m"
+    mem_limit: "1536m"
+    cpus: 1.0
+    pids_limit: 96
+    cap_drop: ["ALL"]
+    cap_add: ["SETUID", "SETGID", "CHOWN", "DAC_OVERRIDE", "DAC_READ_SEARCH", "KILL"]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    environment:
+      PORT: "8091"
+      BUILDER_SANDBOX_EXEC_UID: "10001"
+      BUILDER_SANDBOX_EXEC_GID: "10001"
+      SANDBOX_WORKER_CHROMIUM_AS_SANDBOX: "true"
+      DISABLE_CHROMIUM_STARTUP_TEST: "true"
+      SANDBOX_WORKER_TOKEN_FILE: "/app/workspace/sandbox-auth/worker-token"
+      SANDBOX_WORKER_TOKEN_GID: "1000"
+      SANDBOX_WORKER_WORKSPACE: "/tmp/pi-solohost-sandbox-worker"
+      HOME: "/tmp"
+      npm_config_cache: "/tmp/npm-cache"
+      PIP_CACHE_DIR: "/tmp/pip-cache"
+      HTTP_PROXY: "http://sandbox-egress:3128"
+      HTTPS_PROXY: "http://sandbox-egress:3128"
+      http_proxy: "http://sandbox-egress:3128"
+      https_proxy: "http://sandbox-egress:3128"
+      NO_PROXY: "localhost,127.0.0.1,::1,sandbox-worker,sandbox-egress"
+      no_proxy: "localhost,127.0.0.1,::1,sandbox-worker,sandbox-egress"
+      NODE_OPTIONS: "--dns-result-order=ipv4first"
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      PLAYWRIGHT_CHROMIUM_EXECUTABLE: "/usr/bin/chromium"
+    volumes:
+      - builder_sandbox_auth:/app/workspace/sandbox-auth
+    networks:
+      - sandbox_internal
+    depends_on:
+      sandbox-egress:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8091/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  sandbox-egress:
+    image: ghcr.io/cannoi/app-builder-pi-solohost:1.25.1
+    pull_policy: always
+    restart: unless-stopped
+    command: ["node", "src/runtime/sandbox-egress-proxy.js"]
+    user: "node"
+    read_only: true
+    init: true
+    mem_limit: "128m"
+    cpus: 0.25
+    pids_limit: 32
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    environment:
+      PORT: "3128"
+      DISABLE_CHROMIUM_STARTUP_TEST: "true"
+      SANDBOX_EGRESS_ALLOWLIST: "registry.npmjs.org,registry.yarnpkg.com,pypi.org,files.pythonhosted.org,proxy.golang.org,sum.golang.org,storage.googleapis.com,repo.maven.apache.org,repo1.maven.org,repo.packagist.org,packagist.org"
+    networks:
+      - default
+      - sandbox_internal
+      - builder_worker_access
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3128/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+networks:
+  sandbox_internal:
+    internal: true
+  builder_worker_access:
+    internal: true
+
+volumes:
+  builder_data:
+  builder_sandbox_auth:

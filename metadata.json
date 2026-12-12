@@ -1,0 +1,7 @@
+{
+  "name": "App Builder — Pi SoloHost",
+  "version": "1.16.0",
+  "description": "Build, test, repair, and publish simple SoloHost apps with AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

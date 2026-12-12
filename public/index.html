@@ -1,0 +1,539 @@
+<!doctype html>
+
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>App Builder — Pi SoloHost</title>
+  <meta name="description" content="Build, test, repair, and publish simple SoloHost apps with AI." />
+  <meta property="og:title" content="App Builder — Pi SoloHost" />
+  <meta property="og:description" content="Build, test, repair, and publish simple SoloHost apps with AI." />
+  <meta name="theme-color" content="#0e1116">
+  <link rel="icon" href="/ai-icon.png">
+  <link rel="stylesheet" href="/styles.css?v=1.25.1">
+<style>.paf-made-by{position:fixed;right:8px;bottom:8px;width:min(72px,12vw);max-width:12vw;height:auto;object-fit:contain;opacity:.5;background:transparent;padding:0;border:0;box-shadow:none;filter:none;pointer-events:none;z-index:30}</style>
+  <link rel="stylesheet" href="/ai-panel.css?v=1.25.1">
+</head><body data-ui-simple="1">
+  <div id="app"><header class="hero">
+  <img src="/banner.png" alt="App Builder — Pi SoloHost">
+</header>
+
+<header class="top">
+  <div class="brand">
+    <img class="logoMark" src="/app-logo.jpg" alt="App Builder logo">
+    <div>
+      <h1>App Builder</h1>
+      <p>Pi SoloHost · idea in, app out</p>
+    </div>
+  </div>
+
+  <div class="topRight">
+    <span id="workPill" class="pill ready">Ready</span>
+
+    <!-- Live·Stop removed for ordinary-user simplicity; stop via Send/⏹ while busy or project actions -->
+    <button id="liveBtn" class="pill live" hidden type="button" title="Stop the test app" style="display:none!important" aria-hidden="true">Live · Stop</button>
+    <button id="templatesBtn" class="iconBtn templatesBtn templates-on" type="button" title="TEMP ON/OFF — templates for new apps" aria-pressed="true" data-i18n-title="composer.templatesToggle">TEMP ON</button>
+
+    <select id="aiSelect" aria-label="AI provider">
+      <option value="">AI provider</option>
+    </select>
+
+    <select id="projectSelect" aria-label="Project">
+      <option value="">New app</option>
+    </select>
+
+    <button id="settingsBtn" class="iconBtn" title="Settings">⚙</button>
+    <select id="langSelect" class="langSelect" aria-label="Language" title="Language / Ngôn ngữ">
+      <option value="en">EN · English</option>
+      <option value="vi">VI · Tiếng Việt</option>
+      <option value="id">ID · Bahasa Indonesia</option>
+      <option value="fil">FIL · Filipino</option>
+      <option value="es">ES · Español</option>
+      <option value="pt-BR">PT-BR · Português</option>
+      <option value="hi">HI · हिन्दी</option>
+      <option value="ar">AR · العربية</option>
+      <option value="tr">TR · Türkçe</option>
+      <optgroup label="More languages" data-i18n-label="lang.moreGroup">
+        <option value="zh">ZH · 中文</option>
+        <option value="ja">JA · 日本語</option>
+        <option value="ko">KO · 한국어</option>
+        <option value="fr">FR · Français</option>
+        <option value="de">DE · Deutsch</option>
+      </optgroup>
+    </select>
+    <button id="langToggle" class="iconBtn langToggle" type="button" title="Language / Ngôn ngữ" aria-label="Language" hidden>EN</button>
+  </div>
+</header>
+
+<main class="chatShell">
+
+  <section id="chat" class="chat"></section>
+
+  <button
+    id="jumpDown"
+    class="jump"
+    hidden
+    title="Jump to new messages">
+    ↓
+  </button>
+
+  <div id="busyBar" class="busy" hidden>
+    <span class="spinner"></span>
+    <span id="busyText">Working…</span>
+  </div>
+
+  <section class="composer">
+
+    
+    <div class="contextChipRow" id="contextChipRow">
+      <button type="button" class="contextChip" id="contextChip" hidden></button>
+    </div>
+
+<input
+      id="importZipInput"
+      type="file"
+      accept=".zip,application/zip"
+      hidden>
+
+    
+    <div class="quickActions" id="quickActions">
+      <button type="button" id="btnRun" class="qaBtn primary" data-action="run" data-i18n="qa.run">▶ Run</button>
+      <button type="button" id="btnPublish" class="qaBtn" data-action="publish" data-i18n="qa.publish">🚀 Publish</button>
+      <button type="button" id="btnVersions" class="qaBtn" data-action="versions" data-i18n="qa.versions">🕘 Versions</button>
+    </div>
+
+    <div class="inputRow">
+
+      <button
+        id="attachBtn"
+        class="attach"
+        title="Attach files">
+        📎
+      </button>
+
+      <input
+        id="fileInput"
+        type="file"
+        multiple
+        hidden
+        accept=".zip,.pdf,.txt,.md,.json,.yaml,.yml,.js,.ts,.jsx,.tsx,.html,.css,.py,.go,.rs,.java,.php,.sql,.csv,.png,.jpg,.jpeg,.gif,.webp">
+
+      <textarea
+        id="message"
+        rows="2"
+        placeholder="Describe your app idea, paste a GitHub link, or say what to change…" data-i18n-placeholder="chat.placeholder"></textarea>
+
+      <button id="sendBtn" class="send" title="Send">➤</button>
+      <button id="moreBtn" class="moreBtn" type="button" title="More" aria-haspopup="true">⋯</button>
+<div id="moreMenu" class="moreMenu" hidden>
+        <button type="button" data-more="export" data-i18n="more.zip">⬇ Download ZIP</button>
+        <button type="button" data-more="import" data-i18n="more.import">⬆ Import ZIP</button>
+        <button type="button" data-more="compare-import" data-i18n="more.compareImport">📋 Compare import</button>
+        <button type="button" data-more="sandbox" data-i18n="more.sandbox">🧪 Sandbox</button>
+        <button type="button" data-more="script-run" data-i18n="more.scriptRun">📦 Run script on PC</button>
+        <button type="button" data-more="script-github" data-i18n="more.scriptGithub">⬆ GitHub push script</button>
+        <button type="button" data-more="rollback" data-i18n="more.rollback">↩ Undo</button>
+      </div>
+
+    </div>
+
+    <div id="attachments" class="attachments"></div>
+
+    <p class="hint" data-i18n="chat.hint">1 Idea → 2 Run → 3 Publish. I keep the next step visible.</p>
+
+  </section>
+</main>
+
+  </div>
+
+  <!-- Template Library: independent catalog view; does not replace the AI chat panel. -->
+  <div id="templateLibraryModal" class="modal template-modal" hidden>
+    <section class="sheet template-sheet" role="dialog" aria-modal="true" aria-labelledby="templateTitle">
+      <div class="sheetHead">
+        <div>
+          <h2 id="templateTitle">▦ Template Library</h2>
+          <p class="template-subtitle" id="templateSummary">Browse 146 curated entries. Source, package and reference entries are clearly separated.</p>
+        </div>
+        <button id="closeTemplates" class="iconBtn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="template-matchbar">
+        <input id="templateIdea" type="search" placeholder="Describe the app you want to build…" maxlength="1200">
+        <button id="templateMatchBtn" class="primary" type="button">Find a match</button>
+      </div>
+      <div id="templateMatchStatus" class="template-match-status" aria-live="polite"></div>
+      <div class="template-toolbar">
+        <input id="templateSearch" type="search" placeholder="Search by name, feature, tag…">
+        <select id="templateCategory" aria-label="Category"><option value="">All categories</option></select>
+        <select id="templateKind" aria-label="Template type">
+          <option value="">All types</option><option value="source">Source</option><option value="package">Docker package</option><option value="reference">Reference</option>
+        </select>
+      </div>
+      <div class="template-count-row">
+        <span id="templateCount">Loading catalog…</span>
+        <span id="templateKindCounts"></span>
+      </div>
+      <div id="templateResults" class="template-results" aria-live="polite"></div>
+      <div id="templateDetail" class="template-detail" hidden></div>
+      <div class="template-footer">
+        <span>Package/reference entries are not one-click installed until a real image and SoloHost manifest are verified.</span>
+        <button id="templateScratch" type="button" class="ws-btn">Start from Scratch</button>
+      </div>
+    </section>
+  </div>
+  <!-- VERSIONS MODAL -->
+  <div id="versionsModal" class="modal" hidden>
+    <div class="sheet">
+      <div class="sheetHead">
+        <h2 data-i18n="versions.title">🕘 Versions</h2>
+        <button id="closeVersions" class="iconBtn" type="button" aria-label="Close">✕</button>
+      </div>
+      <p class="info" data-i18n="versions.hint">A clean copy of your app is saved before every plan runs. Open a version to see what you asked for, or restore it.</p>
+      <button id="versionsSave" class="primary wide" type="button" data-i18n="versions.saveNow">💾 Save version now</button>
+      <p id="versionsEmpty" class="muted" hidden></p>
+      <div id="versionsList" class="verList"></div>
+    </div>
+  </div>
+  <!-- FEEDBACK MODAL -->
+  <div id="feedbackModal" class="modal" hidden style="display:none!important">
+    <div class="sheet">
+      <div class="sheetHead">
+        <h2>💬 Feedback</h2>
+        <button id="closeFeedback" class="iconBtn" type="button">✕</button>
+      </div>
+      <p class="info">Send a bug, idea, or improvement. Feedback is queued locally if the Hub is temporarily offline.</p>
+      <label class="feedbackField">Type
+        <select id="feedbackType"><option value="bug">Bug</option><option value="improvement" selected>Improvement</option><option value="question">Question</option></select>
+      </label>
+      <label class="feedbackField">Message
+        <textarea id="feedbackMessage" rows="5" placeholder="Tell us what happened…"></textarea>
+      </label>
+      <button id="sendFeedback" class="primary wide" type="button">Send feedback</button>
+      <div id="feedbackNotices" class="info compactInfo" hidden></div>
+    </div>
+  </div>
+  <!-- SETTINGS MODAL -->  <div id="settings" class="modal" hidden><div class="sheet">
+
+  <div class="sheetHead">
+    <h2>Settings</h2>
+    <button id="closeSettings" class="iconBtn">✕</button>
+  </div>
+
+  <div class="settingsGrid">
+
+    <label>
+      AI Provider
+      <select id="hubProvider">
+        <option value="gemini" selected>Google Gemini</option>
+        <option value="openai">OpenAI</option>
+        <option value="anthropic">Anthropic</option>
+        <option value="deepseek">DeepSeek</option>
+        <option value="openrouter">OpenRouter</option>
+        <option value="groq">Groq</option>
+        <option value="mistral">Mistral</option>
+        <option value="xai">xAI</option>
+        <option value="together">Together AI</option>
+        <option value="fireworks">Fireworks AI</option>
+        <option value="cerebras">Cerebras</option>
+        <option value="perplexity">Perplexity</option>
+        <option value="nvidia">NVIDIA NIM</option>
+        <option value="cohere">Cohere</option>
+        <option value="qwen">Alibaba Qwen</option>
+        <option value="ollama">Ollama (Local)</option>
+        <option value="custom">Custom OpenAI-compatible</option>
+      </select>
+    </label>
+
+    <label>
+      API key
+      <input
+        id="hubKey"
+        type="password"
+        autocomplete="off"
+        placeholder="Paste token">
+    </label>
+
+    <label id="hubBaseWrap" hidden>
+      Base URL
+      <input
+        id="hubBase"
+        type="text"
+        placeholder="https://api.example.com/v1">
+    </label>
+
+    <label class="modelField">
+      Model
+      <div class="modelInputRow">
+        <input id="hubModel" type="text" list="hubModelOptions" autocomplete="off"
+          placeholder="Type model id or Load models then pick">
+        <button id="hubLoadModels" class="ws-btn loadModelsBtn" type="button" title="Fetch models from Provider + API key">↻ Load models</button>
+      </div>
+      <datalist id="hubModelOptions"></datalist>
+    </label>
+    <div id="hubModelBadges" class="hubModelBadges small" style="grid-column:1 / -1;margin:2px 0 6px;display:flex;flex-wrap:wrap;gap:6px"></div>
+
+    <button id="hubAdd" class="wide" type="button" style="grid-column:1 / -1">＋ Add</button>
+
+    <label>
+      GitHub owner
+      <input
+        id="setGhOwner"
+        type="text"
+        placeholder="username or org">
+    </label>
+
+    <label>
+      GitHub token
+      <input
+        id="setGhToken"
+        type="password"
+        autocomplete="off"
+        placeholder="Classic token">
+    </label>
+
+    <label class="madeByToggle">
+      <input id="setMadeByBadge" type="checkbox" checked>
+      <span data-i18n="settings.madeBy">Show "Made with App Builder" logo badge in apps</span>
+    </label>
+
+    <div class="settingNote" style="grid-column:1 / -1">
+      <span>Gemini default · selected model always first</span>
+      <span>🛡 No docker.sock</span>
+    </div>
+
+  </div>
+
+  <div id="hubList" class="info compactInfo">
+    No AI provider connected yet.
+  </div>
+
+  <div class="info compactInfo">
+    Add a provider token, then Save GitHub if you publish.
+  </div>
+
+  <button id="saveSettings" class="primary wide">Save</button>
+
+  <p id="settingsState" class="muted"></p>
+
+</div>
+
+  </div>  <!-- Single AI FAB — robot icon + unread badge -->
+    <button type="button" class="ai-fab" id="aiFab" title="AI · Feedback · Settings" aria-label="AI">
+      <img src="/ai-icon.png" alt="AI" class="ai-fab-img">
+      <span class="ai-fab-dot" id="aiStatusDot"></span>
+      <span class="ai-badge" id="aiBadge" hidden style="display:none"></span>
+    </button>
+  </div>
+
+  <!-- Unified AI Panel: Chat | Plan | Files | Memory | Feedback | Logs -->
+  <div class="panel-overlay" id="aiOverlay" hidden style="z-index:400">
+    <div class="panel ai-panel" id="aiPanel">
+      <div class="panel-header">
+        <span class="panel-title" data-i18n="panel.title">✦ AI Coordinator</span>
+        <button type="button" class="panel-close" id="aiClose" aria-label="Close">×</button>
+      </div>
+
+      <div class="panel-controls" id="panelControls">
+        <div class="panel-ctrl-group">
+          <select id="panelProjectSelect" class="panel-select" aria-label="Panel Workspace Project">
+            <option value="_general" data-i18n="panel.workspace.general">General (New Project)</option>
+          </select>
+          <button type="button" class="panel-sync-btn" id="panelProjectSync" hidden data-i18n="panel.workspace.sync">Sync project</button>
+        </div>
+        <div class="panel-ctrl-group panel-model-group">
+          <select id="panelModelSelect" class="panel-select" aria-label="Panel AI Model">
+            <option value="auto" data-i18n="panel.model.auto">Auto (Recommended)</option>
+            <option value="follow_builder" data-i18n="panel.model.followBuilder">Follow Builder</option>
+          </select>
+          <span class="panel-model-state" id="panelModelState" title="Model status"></span>
+        </div>
+        <div class="panel-ctrl-sub">
+          <label class="panel-fallback-label" id="panelFallbackWrap">
+            <input type="checkbox" id="panelFallbackToggle" checked>
+            <span data-i18n="panel.model.fallbackToggle">Auto fallback</span>
+          </label>
+          <label class="panel-autonomy-wrap" id="panelAutonomyWrap">
+            <span class="panel-autonomy-label" data-i18n="panel.autonomy.label">Autonomy:</span>
+            <select id="panelAutonomySelect" class="panel-select panel-autonomy-select" aria-label="Panel Autonomy Level">
+              <option value="ask" data-i18n="panel.autonomy.ask">Ask first</option>
+              <option value="balanced" data-i18n="panel.autonomy.balanced">Auto quick fixes</option>
+              <option value="auto" data-i18n="panel.autonomy.auto">Full auto</option>
+            </select>
+          </label>
+          <span class="panel-model-hint" id="panelModelHint" hidden></span>
+        </div>
+        <div class="panel-workspace-banner" id="panelWorkspaceBanner" hidden></div>
+        <div class="panel-autonomy-banner" id="panelAutonomyBanner" hidden></div>
+      </div>
+
+      <div class="panel-tabs" id="panelTabs" role="tablist">
+        <button type="button" class="tab active" data-tab="chat" data-i18n="panel.tab.chat">Chat</button>
+        <button type="button" class="tab" data-tab="plan"><span data-i18n="panel.tab.plan">Plan</span> <span class="tab-badge" id="planTabBadge" hidden></span></button>
+        <!-- Files tab merged into Plan --><button type="button" class="tab" data-tab="files" data-i18n="panel.tab.files" hidden style="display:none">Files</button>
+        <button type="button" class="tab" data-tab="memory" data-i18n="panel.tab.memory">Memory</button>
+        <button type="button" class="tab" data-tab="feedback"><span data-i18n="panel.tab.feedback">Feedback</span> <span class="tab-badge" id="fbTabBadge" hidden></span></button>
+        <button type="button" class="tab" data-tab="logs" data-i18n="panel.tab.logs">Logs</button>
+      </div>
+
+      <!-- Chat tab -->
+      <div class="tab-pane active" id="tab-chat">
+        <div class="panel-body" id="aiChat"></div>
+        <div class="panel-quick-options" id="aiQuickRow" hidden></div>
+        <div class="panel-footer">
+          <input type="text" id="aiInput" placeholder="Ask, paste long requirements, or coordinate a Mission…" data-i18n-placeholder="panel.chat.placeholder" autocomplete="off" enterkeyhint="send">
+          <button type="button" id="aiPlanBtn" class="panel-plan-btn" data-i18n="panel.chat.makePlan" title="Create step-by-step plan">📋 Plan</button>
+          <button type="button" id="aiSend" aria-label="Send">➤</button>
+        </div>
+        <div class="ai-status-bar" id="aiStatusBar">AI: checking…</div>
+      </div>
+
+      <!-- Plan / Mission tab -->
+      <div class="tab-pane" id="tab-plan">
+        <div class="panel-body plan-body">
+          <div id="planEmpty" class="panel-empty">
+            <p class="plan-empty-text" data-i18n="panel.plan.empty">No active Mission yet. Describe the goal, attach files, then create a plan.</p>
+            <textarea id="planQuickInput" class="intake-textarea" rows="3" placeholder="Describe what you want to build or improve — I'll create a step-by-step plan…" data-i18n-placeholder="panel.plan.quickPlaceholder"></textarea>
+            <div class="plan-intake-inline" id="planIntakeInline">
+              <div id="panelFileDrop" class="intake-dropzone" tabindex="0" role="button">
+                <span data-i18n="panel.files.drop">Drop files or click (code, docs, ZIP · max 8 · 64MB)</span>
+              </div>
+              <input type="file" id="panelFileInput" multiple hidden accept=".zip,.txt,.md,.json,.yaml,.yml,.js,.mjs,.cjs,.ts,.tsx,.jsx,.html,.css,.py,.go,.php,.sql,.csv,.pdf">
+              <div id="panelFileList" class="intake-file-list"></div>
+              <textarea id="panelPasteText" class="intake-textarea" rows="2" placeholder="Or paste requirements / spec…" data-i18n-placeholder="panel.files.pastePlaceholder"></textarea>
+              <div class="intake-actions">
+                <button type="button" id="panelAnalyzeIntakeBtn" class="ws-btn" data-i18n="panel.files.analyze">Analyze files</button>
+              </div>
+              <div id="panelIntakeStatus" class="intake-status"></div>
+              <div id="panelIntakeOutput" class="intake-output"></div>
+            </div>
+            <div class="plan-quick-actions">
+              <button type="button" id="planQuickCreateBtn" class="panel-primary-btn" data-i18n="panel.plan.quickBtn">✨ Create Plan</button>
+              <button type="button" id="planOpenFilesBtn" class="ws-btn" hidden aria-hidden="true">Files</button>
+            </div>
+            <div id="planQuickStatus" class="intake-status"></div>
+          </div>
+          <div id="planHeader" class="plan-header" hidden></div>
+          <div id="planBlueprintCard" class="plan-blueprint-card" hidden></div>
+          <div id="planQualityCard" class="plan-quality-card" hidden></div>
+          <div id="planDecisionCard" class="plan-decision-card" hidden></div>
+          <div id="planRiskBanner" class="plan-risk-card" hidden></div>
+          <div id="planAcceptanceCard" class="plan-acceptance-card" hidden></div>
+          <div id="planActions" class="plan-actions" hidden></div>
+          <div id="planEditRow" class="plan-edit-row" hidden>
+            <input type="text" id="planEditInput" placeholder="Adjust plan in plain language…" data-i18n-placeholder="panel.plan.editPlaceholder">
+            <button type="button" id="planEditBtn" class="ws-btn" data-i18n="panel.plan.applyEdit">Update Plan</button>
+          </div>
+          <div id="planSpecCard" class="plan-spec-card" hidden></div>
+          <div id="planTasks" class="plan-tasks"></div>
+          <details id="planTechDetails" class="plan-tech-details" hidden>
+            <summary data-i18n="panel.plan.techDetails">Technical details & logs</summary>
+            <div id="planMetrics" class="plan-metrics" hidden></div>
+            <div id="planEvents" class="plan-events"></div>
+          </details>
+        </div>
+      </div>
+
+      <!-- Files / Intake tab -->
+      <div class="tab-pane" id="tab-files" hidden aria-hidden="true">
+        <div class="panel-body files-body">
+          <p class="panel-empty" data-i18n="panel.files.moved">Files & requirements are in the Plan tab.</p>
+        </div>
+      </div>
+
+      <!-- Memory / Workspace State tab -->
+      <div class="tab-pane" id="tab-memory">
+        <div class="panel-body memory-body">
+          <div class="memory-card" id="memorySearchCard">
+            <h4 data-i18n="panel.memory.openTopicsTitle">Open Topics & Archive Search</h4>
+            <div class="mem-search-row">
+              <input type="search" id="memSearchInput" class="mem-search-input" placeholder="Search past chats & archived decisions…" data-i18n-placeholder="panel.memory.searchPlaceholder">
+              <button type="button" id="memSearchBtn" class="ws-btn" data-i18n="panel.memory.searchBtn">Search</button>
+            </div>
+            <div id="memSearchResults" class="mem-search-results" hidden></div>
+            <div id="memTopicsList" class="mem-topics-list"></div>
+          </div>
+          <div class="memory-card" id="memoryProjectCard">
+            <h4 data-i18n="panel.memory.projectMemoryTitle">Project Memory (Architecture & Decisions)</h4>
+            <div id="memoryProjectBox" class="memory-project-box"></div>
+          </div>
+          <div class="memory-card" id="memoryPrefsCard">
+            <h4 data-i18n="panel.memory.profileTitle">User Profile</h4>
+            <div id="memoryProfileBox" class="memory-profile-row"></div>
+            <h4 style="margin-top:10px" data-i18n="panel.memory.prefsTitle">Cross-Project Preferences</h4>
+            <div id="memPrefsBox" class="mem-prefs-box"></div>
+          </div>
+          <div class="memory-card">
+            <h4 data-i18n="panel.memory.digestTitle">Workspace Project Digest</h4>
+            <div id="memoryDigestBox" class="memory-text"></div>
+          </div>
+          <div class="memory-card">
+            <h4 data-i18n="panel.memory.summaryTitle">Conversation Summary & Metrics</h4>
+            <div id="memorySummaryBox" class="memory-text"></div>
+          </div>
+          <div class="memory-danger-row">
+            <button type="button" id="memoryClearBtn" class="panel-danger-btn" data-i18n="panel.memory.clearBtn">Clear workspace memory</button>
+            <div id="memoryClearConfirm" class="memory-confirm-box" hidden>
+              <span data-i18n="panel.memory.clearConfirm">Confirm clear this workspace memory?</span>
+              <button type="button" id="memoryClearYes" class="panel-danger-btn">✓</button>
+              <button type="button" id="memoryClearNo" class="ws-btn">✕</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Feedback tab (preserved intact) -->
+      <div class="tab-pane" id="tab-feedback">
+        <div class="panel-body fb-body">
+          <div id="fbNotices" class="fb-notices"></div>
+                  <label class="fb-label">Type</label>
+          <select id="fbType">
+            <option value="improvement">Improvement</option>
+            <option value="bug">Bug</option>
+            <option value="question">Question</option>
+          </select>
+          <label class="fb-label">Rating</label>
+          <div class="fb-stars" id="fbStars">
+            <button type="button" data-r="1">★</button>
+            <button type="button" data-r="2">★</button>
+            <button type="button" data-r="3">★</button>
+            <button type="button" data-r="4">★</button>
+            <button type="button" data-r="5">★</button>
+          </div>
+          <label class="fb-label">Message</label>
+          <textarea id="fbMessage" rows="3" placeholder="Phản hồi của bạn…" maxlength="2000"></textarea>
+          <p class="fb-hint">Chỉ gửi nội dung bạn nhập. Không cần mật khẩu / API key.</p>
+          <button type="button" class="fb-submit" id="fbSubmit">Send Feedback</button>
+          <p class="fb-status" id="fbStatus"></p>
+        </div>
+      </div>
+
+      <!-- Logs tab -->
+      <div class="tab-pane" id="tab-logs">
+        <div class="panel-body logs-body">
+          <div class="logs-toolbar">
+            <button type="button" class="ws-btn" id="logsRefresh">Refresh</button>
+          </div>
+          <pre id="logsView" class="logs-view">Loading…</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  
+
+<!-- shfh-client removed: universal feedback panel --><script>window.__APP_VERSION__ = '1.25.1';</script><script src="/i18n.js?v=1.25.1"></script>
+  <script src="/chat-scroll.js?v=1.25.1"></script>
+  <script src="/progress-checklist.js?v=1.25.1"></script>
+  <script type="module" src="/app.js?v=1.25.1"></script>
+  <script type="module" src="/templates.js?v=1.25.1"></script><img
+class="paf-made-by"
+src="/made-by.png"
+alt="Made with App Builder — Pi SoloHost">
+
+<!-- AI panel: SDK (optional) → client module → feedback → panel controller -->
+<script>window.BUILDER_API_BASE = window.BUILDER_API_BASE || window.location.origin;</script>
+<script src="/ai-hub-sdk.js"></script>
+<script src="/ai-module/ai-module.js?v=1.25.1"></script>
+<script src="/feedback-module/feedback-module.js?v=1.4.77"></script>
+<script src="/ai-panel.js?v=1.25.1"></script>
+</body>
+                                             </html>

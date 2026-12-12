@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Pi Connector – Minimal Example</title>
+  <script src="../frontend/pi-connector.js"></script>
+  <script src="../frontend/pi-share.js"></script>
+</head>
+<body>
+  <h1>Pi Integration Demo</h1>
+
+  <button id="btn-login">Sign in with Pi</button>
+  <button id="btn-pay" disabled>Pay 1 Test-Pi</button>
+  <button id="btn-share">Share</button>
+
+  <pre id="log"></pre>
+
+  <script>
+    const log = (msg) => {
+      document.getElementById('log').textContent += msg + '\n';
+    };
+
+    const pi = new PiConnector({
+      sandbox: true,               // Test-Pi
+      backendBase: '/api/pi'       // must match your backend mount point
+    });
+
+    document.getElementById('btn-login').onclick = async () => {
+      try {
+        const user = await pi.authenticate();
+        log('Logged in as: ' + user.username + ' (' + user.uid + ')');
+        document.getElementById('btn-pay').disabled = false;
+      } catch (e) {
+        log('Auth error: ' + e.message);
+      }
+    };
+
+    document.getElementById('btn-pay').onclick = async () => {
+      try {
+        await pi.createPayment({
+          amount: 1,
+          memo: 'Demo purchase',
+          metadata: { product: 'demo' }
+        });
+        log('Payment completed successfully!');
+      } catch (e) {
+        log('Payment error: ' + e.message);
+      }
+    };
+
+    document.getElementById('btn-share').onclick = async () => {
+      const result = await shareWithPi({
+        title: 'My Pi App',
+        text: 'Check this out!',
+        url: window.location.href
+      });
+      log('Share result: ' + JSON.stringify(result));
+    };
+  </script>
+</body>
+</html>
