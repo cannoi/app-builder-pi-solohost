@@ -1,0 +1,303 @@
+{
+  "version": "1.0",
+  "appName": "Arcade Leaderboard & Challenges",
+  "summary": "Arcade Leaderboard & Challenges: Persist match scores, player rankings, levels, and game modes in SQLite.",
+  "industry": "games",
+  "domainPackId": "domain-games",
+  "designPreset": "arcade-neon",
+  "targetUsers": "Casual players and leaderboard hosts",
+  "roles": [
+    {
+      "id": "player",
+      "name": "Player",
+      "permissions": [
+        "read",
+        "create"
+      ]
+    }
+  ],
+  "features": {
+    "core": [
+      "Real-time summary dashboard",
+      "Searchable, filterable, paginated list",
+      "Create, edit, detail view, delete in SQLite",
+      "JSON backup/restore & 1-click theme switch"
+    ],
+    "optional": [
+      "Add 9 Pi languages",
+      "Dark/Light theme"
+    ]
+  },
+  "journeys": [
+    {
+      "name": "Primary flow",
+      "steps": [
+        "Open dashboard",
+        "Search or create record",
+        "Verify data persists"
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "name": "scores",
+      "label": "Match Scores & Challenges",
+      "fields": [
+        {
+          "name": "player_name",
+          "label": "Player Name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "score",
+          "label": "Score",
+          "type": "number",
+          "required": true,
+          "default": 0
+        },
+        {
+          "name": "level",
+          "label": "Level",
+          "type": "number",
+          "required": false,
+          "default": 1
+        },
+        {
+          "name": "mode",
+          "label": "Game Mode",
+          "type": "enum",
+          "required": true,
+          "options": [
+            "classic",
+            "timed",
+            "puzzle"
+          ],
+          "default": "classic"
+        }
+      ],
+      "constraints": [],
+      "relations": []
+    }
+  ],
+  "screens": [
+    {
+      "id": "dashboard",
+      "title": "Dashboard",
+      "purpose": "Key metrics and recent activity",
+      "entity": "scores",
+      "components": [
+        "card",
+        "badge",
+        "skeleton"
+      ]
+    },
+    {
+      "id": "list",
+      "title": "Records",
+      "purpose": "Search, filter, sort, and paginate",
+      "entity": "scores",
+      "components": [
+        "input",
+        "select",
+        "table",
+        "modal",
+        "empty-state"
+      ]
+    },
+    {
+      "id": "detail",
+      "title": "Detail",
+      "purpose": "Inspect and update individual records",
+      "entity": "scores",
+      "components": [
+        "card",
+        "form",
+        "toast"
+      ]
+    },
+    {
+      "id": "settings",
+      "title": "Settings",
+      "purpose": "Language selector, 1-click theme swap, backup & restore",
+      "entity": "scores",
+      "components": [
+        "select",
+        "btn",
+        "card"
+      ]
+    }
+  ],
+  "api": [
+    {
+      "method": "GET",
+      "path": "/health",
+      "entity": null,
+      "summary": "Liveness probe",
+      "requestSchema": null,
+      "responseSchema": {
+        "ok": "boolean"
+      },
+      "errorCodes": [
+        500
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/ready",
+      "entity": null,
+      "summary": "Database readiness probe",
+      "requestSchema": null,
+      "responseSchema": {
+        "ok": "boolean",
+        "db": "string"
+      },
+      "errorCodes": [
+        503
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup",
+      "entity": null,
+      "summary": "Export JSON backup",
+      "requestSchema": null,
+      "responseSchema": {
+        "version": "string",
+        "data": "object"
+      },
+      "errorCodes": [
+        500
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/restore",
+      "entity": null,
+      "summary": "Restore JSON backup",
+      "requestSchema": {
+        "data": "object"
+      },
+      "responseSchema": {
+        "ok": "boolean"
+      },
+      "errorCodes": [
+        400,
+        500
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/scores",
+      "entity": "scores",
+      "summary": "List Match Scores & Challenges",
+      "requestSchema": null,
+      "responseSchema": {
+        "items": "array",
+        "total": "number"
+      },
+      "errorCodes": [
+        500
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/scores",
+      "entity": "scores",
+      "summary": "Create Match Scores & Challenges",
+      "requestSchema": {
+        "required": [
+          "player_name",
+          "score",
+          "mode"
+        ]
+      },
+      "responseSchema": {
+        "item": "object"
+      },
+      "errorCodes": [
+        400,
+        500
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/scores/:id",
+      "entity": "scores",
+      "summary": "Update Match Scores & Challenges",
+      "requestSchema": {},
+      "responseSchema": {
+        "item": "object"
+      },
+      "errorCodes": [
+        400,
+        404,
+        500
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/scores/:id",
+      "entity": "scores",
+      "summary": "Delete Match Scores & Challenges",
+      "requestSchema": null,
+      "responseSchema": {
+        "ok": "boolean"
+      },
+      "errorCodes": [
+        404,
+        500
+      ]
+    }
+  ],
+  "businessRules": [
+    "Scores persist in SQLite and rank leaderboard top players."
+  ],
+  "security": {
+    "authRequired": false,
+    "rolesProtected": false,
+    "validation": true,
+    "passwordHash": "none",
+    "sessionCookie": "none"
+  },
+  "acceptance": [
+    {
+      "id": "acc_ui_render",
+      "level": "MUST",
+      "description": "All primary screens render cleanly across desktop, tablet, and mobile viewports",
+      "verifiableBy": "ui_render"
+    },
+    {
+      "id": "acc_crud_persist",
+      "level": "MUST",
+      "description": "Create and list Match Scores & Challenges records and keep data after server restart",
+      "verifiableBy": "persistence_restart"
+    },
+    {
+      "id": "acc_validation",
+      "level": "MUST",
+      "description": "Invalid input returns HTTP 400 and shows inline error message in the UI",
+      "verifiableBy": "api_crud"
+    },
+    {
+      "id": "acc_theme_i18n",
+      "level": "SHOULD",
+      "description": "Users can switch theme presets and languages with one click",
+      "verifiableBy": "ui_click"
+    }
+  ],
+  "deployment": {
+    "runtime": "node-http-zero-build",
+    "database": "node:sqlite",
+    "host": "0.0.0.0",
+    "port": 8080,
+    "dataVolume": "/data",
+    "backupRestore": true,
+    "solohostPrimaryUi": true
+  },
+  "languages": [
+    "en"
+  ],
+  "updatedAt": "2026-12-10T08:04:20.100Z",
+  "blueprintHash": "f5721df3f791837f"
+}

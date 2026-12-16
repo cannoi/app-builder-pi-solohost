@@ -1,0 +1,22 @@
+title: "App Builder — Pi SoloHost"
+eyebrow: SoloHost App
+description: "Build, test, repair, and publish simple SoloHost apps with AI."
+footer_hint: "Nothing to enter here. Start the app, then open Settings for AI and GitHub."
+output_file: .env
+after_save: "App is ready. Configure AI keys inside Builder Settings."
+
+fixed_values:
+  - name: PREVIEW_MODE
+    value: "auto"
+  - name: PREVIEW_ONLINE
+    value: "true"
+  - name: HOST_PORT
+    value: "31881"
+# Optional environment variable set in docker-compose.yml:
+#   ENGINEERING_TOOLKIT: "auto" | "on" | "shadow" | "off"
+#   - on (compose default since 1.16.1): Chromium browser checks are always enabled.
+#   - auto: turns ON quality checks only when Chromium is present,
+#     free RAM >= 1.5 GB (ENGINEERING_MIN_FREE_MB), and host is not low-RAM ARM.
+#   - on / shadow / off: forces quality check mode (precedence: env > Settings > auto).
+
+fields: []

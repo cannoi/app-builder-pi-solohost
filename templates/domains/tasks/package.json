@@ -1,0 +1,13 @@
+{
+  "name": "solohost-domain-tasks",
+  "version": "1.24.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "check": "node --check src/server.js src/db.js src/validate.js src/auth.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

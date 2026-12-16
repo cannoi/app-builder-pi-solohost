@@ -1,0 +1,49 @@
+# App Builder for Pi SoloHost — AI Builder Sandbox Upgrade Report
+
+## Delivered in this ZIP
+
+Implemented a transactional per-task product source workspace for the following existing-project code mutation paths: `improve`, `improve_resume`, `upgrade_request`, `upgrade_apply`, `upgrade_resume`, `build`, `test`, `analyze`, `import_app`, `mission_task`, `apply_patch`, and `builder_chat`. The shared Create/Continue Build generation stage is separately staged after the product project has been created. Run-time DARE recovery now edits and verifies an isolated copy before promotion.
+
+`ProjectManager.sourceDir()` resolves to the task workspace while a covered job is running. The Builder source tree and Builder runtime settings are not copied into the product workspace. Snapshot creation and restore are task-context aware. If a covered task starts a persistent preview from the temporary copy, the wrapper stops it and restarts the canonical product source before removing the task workspace.
+
+Promotion rules discard failed, cancelled, blocked, paused, partial, no-change, not-verified, and explicitly unverified outcomes. The sandbox rejects symlink traversal, excludes `.env*`, `.git`, `node_modules`, and symlinks, applies size/file-count limits, checks for concurrent edits to the canonical source, and restores backups if a promotion write fails.
+
+## Files changed
+
+- `src/projects/task-sandbox.js` — new transactional task workspace engine.
+- `src/projects/manager.js` — task-scoped `sourceDir()` and `withTaskSandbox()`.
+- `src/projects/snapshots.js` — snapshot create/restore now use the active task source resolver.
+- `src/jobs/pipeline.js` — wraps code-changing job handlers, stages Create/Continue Build and Run DARE recovery, and performs preview handoff.
+- `src/runtime/native-preview.js` — records the preview source internally and exposes a source-identity check.
+- `src/docker/runner.js` — exposes the preview source-identity check to the job wrapper.
+- `tests/task-sandbox.test.js` — isolation, promotion, discard, symlink, snapshot, partial-result, and concurrent-edit tests.
+- `docs/engineering/AI_BUILDER_TASK_SANDBOX.md` — implementation and security-boundary notes.
+- `docs/engineering/AI_BUILDER_SANDBOX_ROADMAP.md` — phased architecture and status.
+- `SANDBOX_UPGRADE_REPORT.md` — this report.
+
+## Phase status
+
+- P0 audit: completed for project source routing, relevant queue handlers, snapshots, and preview lifecycle.
+- P1 per-job product workspace: implemented for the covered handlers and shared Create/Continue Build stage.
+- P2 promotion/discard: implemented with rollback on handled promotion errors, snapshot routing, concurrent-edit detection, and preview handoff.
+- P3 OS/container execution sandbox: not implemented.
+- P4 isolated database/service workers: not implemented.
+- P5 kernel/network/resource/secret hardening: not implemented.
+- P6 full end-to-end benchmark/regression: partial; focused tests are present, full suite could not be executed because dependency installation timed out.
+
+## Verification
+
+- JavaScript syntax check: 424 `.js` / `.mjs` files under `src`, `tests`, `sim-harness`, and `scripts` passed `node --check`.
+- `node --check src/server.js`: passed.
+- `node --test tests/task-sandbox.test.js tests/mission-scope-reconciliation.test.js`: 11/11 passed.
+- `tests/task-contract-uptc.test.js` and `tests/path-remap.test.js` also passed in the broader focused run.
+- `tests/plan-approval-gate.test.js` and preview/workspace integration tests could not load because `npm ci --ignore-scripts --no-audit --no-fund` timed out and left incomplete dependencies (`acorn`, `yaml`). No full `npm test` pass is claimed.
+- ZIP integrity and entry count must be verified after packaging.
+
+## Important limitations
+
+This release isolates AI edits at the product-source workspace level. It is not a kernel/container security sandbox. Generated code, npm lifecycle scripts, or backend processes launched by Native Preview still execute under the Builder container's OS identity. A remote execution worker is required for real OS-level isolation. Multi-file promotion is rollback-safe for handled errors but is not crash-atomic across power loss. New-project GitHub import and other non-AI administrative/import paths retain their existing lifecycle.
+
+## Preservation
+
+No UI, language selector, AI response-language behavior, provider configuration, SoloHost deployment contract, publishing workflow, or existing template library was intentionally changed. No privileged mode or Docker socket was added.

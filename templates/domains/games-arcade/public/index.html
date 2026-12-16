@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{APP_NAME}}</title>
+  <link rel="stylesheet" href="/vendor/solohost-ui.css">
+  <style>
+    :root { --bg: #070b14; --surface: #0f172a; --surface-muted: #1e293b; --text: #f8fafc; --text-muted: #94a3b8; --border: #1e293b; --primary: #38bdf8; --primary-contrast: #070b14; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, sans-serif; min-height: 100vh; }
+    .arena-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 1rem; align-items: start; }
+    @media (max-width: 900px) { .arena-grid { grid-template-columns: 1fr; } }
+    .canvas-wrap { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid #1e293b; background: #020617; }
+    #gameCanvas { display: block; width: 100%; height: auto; touch-action: none; }
+    .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.75rem; background: rgba(2, 6, 23, 0.82); padding: 1.5rem; text-align: center; }
+    .overlay[hidden] { display: none !important; }
+    .touch-controls { display: flex; justify-content: center; gap: 0.75rem; margin-top: 0.75rem; }
+  </style>
+</head>
+<body>
+  <header class="sh-container sh-between" style="border-bottom:1px solid var(--border);">
+    <div class="sh-row">
+      <span data-icon="trophy" data-size="22" style="color:var(--primary);"></span>
+      <h1 id="appTitle" style="margin:0;font-size:1.2rem;">{{APP_NAME}}</h1>
+    </div>
+    <div class="sh-row">
+      <select id="langSelect" class="sh-select" style="width:auto;min-width:110px;" aria-label="Language"></select>
+      <button type="button" id="addPi9Btn" class="sh-btn" data-i18n="addPi9">🌐 +9 Pi Languages</button>
+    </div>
+  </header>
+
+  <main class="sh-container arena-grid">
+    <section class="sh-card">
+      <div class="sh-between" style="margin-bottom:0.75rem;">
+        <div class="sh-row">
+          <span class="sh-badge"><span data-i18n="score">Score</span>: <strong id="hudScore">0</strong></span>
+          <span class="sh-badge"><span data-i18n="shield">Shield</span>: <strong id="hudShield">100%</strong></span>
+          <span class="sh-badge"><span data-i18n="wave">Wave</span>: <strong id="hudWave">1</strong></span>
+        </div>
+        <button type="button" id="pauseBtn" class="sh-btn" data-i18n="pause">Pause</button>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="gameCanvas" width="800" height="450"></canvas>
+        <div id="gameOverlay" class="overlay">
+          <h2 id="overlayTitle" style="margin:0;color:var(--primary);" data-i18n="readyTitle">Ready for Launch</h2>
+          <p id="overlayDesc" style="margin:0;color:var(--text-muted);" data-i18n="controlsHint">Arrow Keys / WASD to Move · Space to Fire</p>
+          <button type="button" id="startBtn" class="sh-btn sh-btn-primary" data-i18n="startGame">Start Mission</button>
+        </div>
+      </div>
+
+      <div class="touch-controls">
+        <button type="button" id="leftBtn" class="sh-btn" aria-label="Move Left">◀</button>
+        <button type="button" id="fireBtn" class="sh-btn sh-btn-primary" data-i18n="fire">Fire</button>
+        <button type="button" id="rightBtn" class="sh-btn" aria-label="Move Right">▶</button>
+      </div>
+    </section>
+
+    <aside class="sh-card">
+      <h2 style="margin-top:0;font-size:1.05rem;" data-i18n="leaderboard">Leaderboard</h2>
+      <form id="scoreForm" class="sh-row" style="margin-bottom:0.75rem;">
+        <input id="playerNameInput" name="player_name" class="sh-input" type="text" maxlength="40" placeholder="Pilot name" required style="flex:1;min-width:120px;">
+        <button type="submit" id="saveScoreBtn" class="sh-btn sh-btn-primary" data-i18n="saveScore">Save</button>
+      </form>
+      <div id="scoreList" style="display:flex;flex-direction:column;gap:0.5rem;"></div>
+    </aside>
+  </main>
+
+  <div id="toast" class="sh-toast" hidden role="status" aria-live="polite"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

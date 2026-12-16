@@ -1,0 +1,32 @@
+title: "SoloHost App"
+eyebrow: SoloHost App
+description: "Persistent SQLite multi-screen app ready for Pi SoloHost"
+footer_hint: "Leave defaults unless you want to customize the title or language."
+output_file: .env
+fixed_values:
+  - name: PORT
+    value: "8080"
+  - name: HOST
+    value: "0.0.0.0"
+  - name: DATA_DIR
+    value: "/data"
+fields:
+  - name: APP_NAME
+    label: App name
+    type: text
+    default: "SoloHost App"
+    help: "Display title in navigation and browser tab."
+  - name: DEFAULT_LANG
+    label: Default language
+    type: select
+    default: "en"
+    options:
+      - value: en
+        label: English
+      - value: vi
+        label: Vietnamese
+      - value: es
+        label: Spanish
+      - value: ar
+        label: Arabic
+    help: "Initial UI language for new visitors."
