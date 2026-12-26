@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BubbleTea Express</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>🧋 BubbleTea Express</h1>
+  </header>
+  <main class="container">
+    <section>
+      <h2>Menu</h2>
+      <div id="menu-list" class="grid"></div>
+    </section>
+    <section>
+      <h2>Orders</h2>
+      <form id="order-form">
+        <input id="customer-name" name="customerName" placeholder="Your name" required />
+        <button type="submit">Place Order</button>
+      </form>
+      <div id="orders-list"></div>
+    </section>
+    <section>
+      <h2>Reviews</h2>
+      <form id="review-form">
+        <input id="review-author" name="author" placeholder="Name" required />
+        <input id="review-rating" name="rating" type="number" min="1" max="5" value="5" required />
+        <input id="review-comment" name="comment" placeholder="Your review" required />
+        <button type="submit">Submit Review</button>
+      </form>
+      <div id="reviews-list"></div>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

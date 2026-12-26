@@ -1,0 +1,34 @@
+Hãy sửa và nâng cấp App Builder for Pi SoloHost tập trung giải quyết triệt để nguyên nhân "AI hiểu lệch hoặc làm nửa vời, cắt hỏng file cũ, xanh giả 4/4 và không biến được yêu cầu/Plan thành thay đổi thực trên app sản phẩm". Giữ nguyên giao diện quốc tế tinh gọn, đa ngôn ngữ giao diện, trả lời chat theo ngôn ngữ người dùng và các phần đang chạy ổn định (không đổi tên/cấu trúc ngoài phạm vi bên dưới; nếu buộc phải sửa gì thêm phải giải thích rõ).
+
+Thực hiện tuần tự 6 hạng mục sau trên codebase hiện tại:
+
+1. Sửa lỗi làm mất chữ 's' trong Selected UI Element (`src/preview.js`):
+   - Trong `injectPreviewBridge` (nằm trong JS template literal), đổi toàn bộ regex `/\s+/g` bị mất escape ở `pickAttrs`, `selectElement` (`classes`, `outerHTML`) thành `/\\s+/g`.
+   - Đảm bảo class/href như `subtitle`, `btn btn-secondary`, `badge pulse`, `/api/export/csv` giữ nguyên 100% ký tự. Thêm unit test kiểm chứng chuỗi JS được inject không chứa `/s+/g`.
+
+2. Nối thông suốt Hợp đồng Kế hoạch -> Builder (`public/app.js`, `src/api/routes.js`, `src/jobs/pipeline.js`):
+   - Ở `POST /api/projects/:id/chat` (`src/api/routes.js`), truyền đầy đủ `missionId`, `approvedPlan`, `approvedPlanText`, `selectedElement` vào `job.payload`.
+   - Trong `runBuilderChat` và `improveProjectInner` (`src/jobs/pipeline.js`), BẮT BUỘC đọc và tiêm `approvedPlanText` vào mục tiêu/ngữ cảnh thực thi khi `approvedPlanText` tồn tại (tương tự `generateCode`, không để rơi mất sau khi user bấm Duyệt/Auto).
+   - Siết điều kiện bật `fastUiEdit` (`isSimpleSelectedElementEdit` ở `src/scripts/ops.js` và `pipeline.js`): CHỈ bật `fastUiEdit` cho sửa cực nhỏ tại chỗ (đổi chữ, đổi màu, ẩn/xóa đúng 1 phần tử) khi KHÔNG có `approvedPlanText` và KHÔNG chứa từ khóa thêm chức năng mới (đa ngôn ngữ, nút chuyển mới, tính năng, lọc, API, sửa lỗi JS...). Kể cả khi `fastUiEdit = true`, vẫn giữ verify an toàn nếu có sửa file `.js`.
+
+3. Sửa lỗi `classifyFailureLayer` cướp luồng sửa code thành `analyze` (`src/scripts/ops.js`, `src/jobs/pipeline.js`):
+   - Mở rộng `wantsCode` trong `classifyFailureLayer`: nhận diện ý định sửa code rõ ràng bằng tiếng Việt/Anh và đa ngôn ngữ khi nhắc tới: "sửa lỗi", "bọc hàm", "IIFE", `document.querySelector`, tên ngoại lệ (`SyntaxError`, `ReferenceError`, `has already been declared`, `is not defined`), đoạn code hoặc selector cụ thể.
+   - Không hạ `action = 'improve'` xuống `'analyze'` khi người dùng đưa hướng dẫn sửa code cụ thể hoặc đang gắn `selectedElement`.
+
+4. Thêm chốt chặn Tiền-Kiểm-Chứng (`Pre-QA Guard`: chống cắt file, chống stub giả, chặt HTML/JS ID parity):
+   - Anti-Truncate Guard trước khi chấp nhận `write_file` trên file đã tồn tại (`> 3KB`): nếu dung lượng file giảm > 25% hoặc làm mất hàm/biến top-level đang được tham chiếu mà yêu cầu không phải xóa/viết lại toàn bộ -> từ chối bản ghi, rollback bản tạm và ép agent đọc đúng vùng liên quan để dùng `search_replace`.
+   - Nâng cấp `checkHtmlJsIdParity` (`src/jobs/syntax-check.js`): quét thêm `$('#id')` và `document.querySelector('#id')`, phát hiện bất kỳ ID mới/ID được chạm tới trong lần sửa nhưng thiếu trong HTML (ngưỡng `>= 1` cho ID mới thay đổi, không đợi tới 3).
+   - Static JS Safety & Anti-Stub check trước Browser QA: bắt lỗi trùng khai báo `const`/`let` (như `$`), tham chiếu chưa khai báo phổ biến, và cảnh báo nếu yêu cầu thêm ngôn ngữ/nút chuyển nhưng từ điển dịch vẫn thiếu locale mới hoặc chỉ hiển thị thông báo text giả (stub).
+
+5. Nghiệm thu gắn với yêu cầu thật (`src/jobs/acceptance.js`, `src/jobs/pipeline.js`):
+   - Ngoài 4 tiêu chí nền (`boot_ui`, `no_runtime_errors`, `interaction`, `scroll_layout`), phân tích `goal + approvedPlanText` để sinh thêm tiêu chí xác minh đích thực (ví dụ: nếu yêu cầu thêm bộ chọn N ngôn ngữ ở vị trí chỉ định -> Browser QA phải tìm thấy selector/control hiển thị được trên vùng header/mục tiêu, click chọn ít nhất 2 ngôn ngữ khác nhau và xác nhận text DOM thực sự thay đổi, không để 4/4 xanh giả).
+   - Cập nhật fingerprint cho `DARE` để nhận diện chính xác JS `SyntaxError` / `ReferenceError` thay vì rơi vào `UNKNOWN`.
+
+6. Điều phối AI & Retry thông minh (`src/agent/native-tool-loop.js`, `src/ai/hub/`, `src/jobs/pipeline.js`):
+   - Khi một model dính `422 invalid tool generation` hoặc dừng vì `repeated_tool_batch` trong một job, tự động đưa model đó vào `avoidModels` ở lần retry tiếp theo trong cùng job để xoay sang provider/model khác khả dụng.
+   - Đổi khóa `action-guard` theo `(projectId + trạng thái nguồn/lỗi hiện tại + intent)` thay vì khóa vĩnh viễn chuỗi câu lệnh ngắn của user sau 1 lần lỗi.
+
+Sau khi sửa xong:
+- Viết/chạy test đơn vị cho tất cả các điểm sửa (preview bridge `\\s+`, `approvedPlanText` handoff, `classifyFailureLayer`, `checkHtmlJsIdParity`, Anti-Truncate guard, Intent-scoped acceptance).
+- Chạy đầy đủ kiểm tra lint, kiểm tra cú pháp, khởi động lại server và kiểm tra không sót file.
+- Báo cáo ngắn gọn theo cấu trúc: Đã làm được / Chưa làm được hoặc hạn chế / Các phần giữ nguyên (hoặc file buộc phải đổi kèm lý do), và tạo link tải gói `.zip` phiên bản mới ở thư mục `public/downloads/`.

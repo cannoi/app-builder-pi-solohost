@@ -1,0 +1,12 @@
+{
+  "name": "pi-app-factory",
+  "version": "1.41.2",
+  "sha256": "a611e72136d9f4098d32cf6df807fa97f1bde51fc18ca5f71f65c85bde8699fe",
+  "bytes": 4111309,
+  "generatedAt": "2026-12-21T01:50:23Z",
+  "highlights": [
+    "Desktop wide layout 1320-1440px",
+    "Stable chat|preview columns",
+    "Less cramped header/hero"
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "version": "v1.36.0",
+  "fixture": "bubbletea-express",
+  "task": "Add dark mode",
+  "runs": 3,
+  "timestamp": "2026-12-17T08:58:16.265Z",
+  "samples": [
+    {
+      "jobStatus": "done",
+      "resultStatus": "passed",
+      "darkModePreserved": true,
+      "aiCalls": 1,
+      "debuggingCalls": 1,
+      "maxDebuggingPromptBytes": 19869,
+      "chromiumLaunches": 1,
+      "serverSpawns": 1,
+      "duplicateChecks": 0,
+      "checksCount": 2,
+      "durationMs": 5362,
+      "errors": []
+    },
+    {
+      "jobStatus": "done",
+      "resultStatus": "passed",
+      "darkModePreserved": true,
+      "aiCalls": 1,
+      "debuggingCalls": 1,
+      "maxDebuggingPromptBytes": 19869,
+      "chromiumLaunches": 1,
+      "serverSpawns": 1,
+      "duplicateChecks": 0,
+      "checksCount": 2,
+      "durationMs": 3580,
+      "errors": []
+    },
+    {
+      "jobStatus": "done",
+      "resultStatus": "passed",
+      "darkModePreserved": true,
+      "aiCalls": 1,
+      "debuggingCalls": 1,
+      "maxDebuggingPromptBytes": 19869,
+      "chromiumLaunches": 1,
+      "serverSpawns": 1,
+      "duplicateChecks": 0,
+      "checksCount": 2,
+      "durationMs": 3815,
+      "errors": []
+    }
+  ],
+  "medians": {
+    "passedCount": 3,
+    "falseFailCount": 0,
+    "aiCalls": 1,
+    "debuggingCalls": 1,
+    "maxDebuggingPromptBytes": 19869,
+    "chromiumLaunches": 1,
+    "serverSpawns": 1,
+    "duplicateChecks": 0,
+    "durationMs": 3815
+  }
+}

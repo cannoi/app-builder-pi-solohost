@@ -1,0 +1,18 @@
+title: "App Builder — Pi SoloHost"
+eyebrow: SoloHost App
+description: "Build, test, repair, and publish simple SoloHost apps with AI."
+footer_hint: "Optimal defaults are pre-configured. Just start the app and add an AI key in Settings."
+output_file: .env
+after_save: "App is ready. Configure your AI key inside Builder Settings."
+
+fixed_values:
+  - name: PREVIEW_MODE
+    value: "auto"
+  - name: PREVIEW_ONLINE
+    value: "true"
+  - name: HOST_PORT
+    value: "31881"
+# Optional environment variable set in docker-compose.yml:
+#   ENGINEERING_TOOLKIT: "auto" | "on" | "shadow" | "off"
+
+fields: []

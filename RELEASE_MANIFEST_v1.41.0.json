@@ -1,0 +1,18 @@
+{
+  "name": "pi-app-factory",
+  "version": "1.41.0",
+  "displayName": "App Builder for Pi SoloHost",
+  "generatedAt": "2026-12-21T01:38:54Z",
+  "sha256": "a3d8cb03ab6a1378d1295b860986f1cf5c1341408b22e565b441ad50df1d8201",
+  "bytes": 4105855,
+  "fileCount": 1179,
+  "highlights": [
+    "Simple Mode default ON (ordinary users)",
+    "UI_KIT_CONTRACT in SYSTEM/SYSTEM_BUILD",
+    "Friendly error card helper",
+    "EN/VI i18n keys for simple mode",
+    "Preserves v1.40.0 P0/P1 upgrades"
+  ],
+  "protectedDirsIntact": true,
+  "p2LiveAiStatus": "NOT_TESTED"
+}

@@ -1,0 +1,493 @@
+Thứ tự hoàn thành một nhiệm vụ trong App Builder for Pi SoloHost:
+
+* Khách hàng giao việc: Người dùng mô tả ứng dụng hoặc yêu cầu chỉnh sửa.
+
+* Giám đốc (AI Coordinator) tiếp nhận: Hiểu chính xác khách hàng muốn gì.
+
+* Giám đốc lập kế hoạch: Chia công việc thành các bước cụ thể.
+
+* Giám đốc phân công: Chọn AI Builder và model phù hợp với độ khó.
+
+* Bàn giao công việc: Gửi yêu cầu, kế hoạch, mã nguồn và file liên quan cho AI Builder.
+
+* Nhân viên (AI Builder) thực hiện: Pipeline tạo hoặc chỉnh sửa mã nguồn.
+
+* Kiểm tra sản phẩm (QA): Kiểm tra xem sản phẩm có hoạt động đúng không.
+
+* Nếu có lỗi: Giám đốc phân tích và giao sửa lỗi cho Pipeline hoặc Agent Tool-calling.
+
+* Kiểm tra lại: QA xác nhận lỗi đã được sửa và các yêu cầu vẫn đạt.
+
+* Giám đốc nghiệm thu: Tổng hợp kết quả, xác nhận phần hoàn thành và phần chưa hoàn thành.
+
+* Bàn giao khách hàng: Hiển thị ứng dụng và cung cấp ZIP tải về.
+
+Tóm tắt một dòng:
+
+Khách hàng
+
+Coordinator hiểu và lập kế hoạch
+
+Phân công và bàn giao
+
+AI Builder thực hiện
+
+QA kiểm tra
+
+Agent sửa lỗi nếu cần
+
+QA kiểm tra lại
+
+Coordinator nghiệm thu và bàn giao
+
+Nguyên tắc quan trọng: Giám đốc chịu trách nhiệm từ lúc nhận yêu cầu đến khi khách hàng nhận được sản phẩm; nhân viên chịu trách nhiệm thực hiện công việc được giao.
+rong phạm vi sandbox được phép.
+- Không tạo thêm pipeline thực thi song song. Tận dụng kiến trúc Hybrid và Agent Tool-calling hiện có.
+
+Nguyên tắc: Model tạo ứng dụng và model sửa lỗi là hai vai trò độc lập. Không bắt buộc chúng phải là cùng một model.
+
+2. KHẢO SÁT TRƯỚC KHI SỬA
+
+Đọc code thực tế và xác định chính xác:
+
+- Cơ chế lựa chọn model và provider.
+- Cơ chế đánh giá năng lực Tool-calling của model.
+- Luồng phát hiện lỗi và điều phối sửa lỗi.
+- "selectEscalationTier()" trong "src/panel/engine-router.js".
+- Các điểm gọi hàm lựa chọn escalation trong "src/panel/dispatcher.js".
+- Cơ chế khóa model hiện tại ("lockModel").
+- Tool registry và quyền thực thi trong "src/ai/agent-tools.js".
+- Dynamic Workspace Permissions và cơ chế bảo vệ đường dẫn.
+- Snapshot, restore, test, build, runtime và Preview.
+
+Đặc biệt kiểm tra và xử lý vấn đề: "dispatcher.js" có thể không truyền "modelTier" vào "selectEscalationTier()", khiến nhận diện model yếu không hoạt động đúng như thiết kế.
+
+Không kết luận dựa trên tên model. Phải kiểm tra năng lực thực tế và metadata của provider.
+
+3. NÂNG CẤP MODEL ESCALATION
+
+Thiết kế cơ chế tự động lựa chọn model sửa lỗi:
+
+1. Model hiện tại thực hiện nhiệm vụ tạo hoặc chỉnh sửa ứng dụng.
+2. Builder chạy kiểm tra và thu thập bằng chứng lỗi.
+3. Phân loại mức độ phức tạp và nguyên nhân lỗi.
+4. Tìm model mạnh hơn có Tool-calling thực sự trong danh sách provider/model đã cấu hình và được người dùng cho phép.
+5. Chuyển ngữ cảnh, log, lỗi, kết quả kiểm thử và các file liên quan cho model sửa lỗi.
+6. Model sửa lỗi sử dụng Agent Tools để điều tra và khắc phục.
+7. Chạy lại kiểm thử liên quan và kiểm tra hồi quy.
+8. Báo cáo kết quả trung thực.
+
+Quy tắc lựa chọn model:
+
+- Ưu tiên model có năng lực lập trình và Tool-calling tốt nhất trong các model đang khả dụng.
+- Không mặc định DeepSeek, Gemini hoặc bất kỳ nhà cung cấp cụ thể nào.
+- Không khóa model sửa lỗi vào model tạo ứng dụng.
+- Không xem model có tên chứa chữ Pro hoặc Advanced là đương nhiên mạnh hơn.
+- Kiểm tra khả năng Tool-calling bằng metadata hoặc kiểm tra tương thích thực tế.
+- Không tự động chuyển sang model trả phí nếu chưa được người dùng cho phép hoặc vượt chính sách chi phí.
+- Nếu không tìm được model phù hợp, thông báo rõ và dừng escalation; không giả lập thành công.
+
+4. DYNAMIC WORKSPACE PERMISSIONS
+
+Agent sửa lỗi phải có quyền thao tác linh hoạt trên toàn bộ workspace dự án.
+
+Cho phép trong sandbox:
+
+- Liệt kê và khám phá thư mục, file.
+- Tìm kiếm nội dung và đọc file.
+- Tạo thư mục và file mới ở bất kỳ vị trí hợp lệ nào trong workspace.
+- Chỉnh sửa, xóa và di chuyển file.
+- Phân tích frontend, backend, API, database, cấu hình và test.
+- Cài đặt npm dependency khi cần thiết.
+- Chạy test, build, lint và các lệnh sandbox được cho phép.
+- Khởi động ứng dụng và kiểm tra Preview.
+- Đọc log và phân tích lỗi runtime.
+- Tạo snapshot trước khi thay đổi và khôi phục khi cần.
+
+Không giới hạn Agent vào danh sách file được dự đoán từ Plan ban đầu. Agent phải tự khám phá các file liên quan và mở rộng phạm vi điều tra khi có bằng chứng.
+
+Giới hạn bảo mật bắt buộc:
+
+- Chỉ thao tác trong workspace dự án và sandbox được cấp quyền.
+- Không đọc hoặc tiết lộ ".env", API key, token, private key và thông tin bí mật.
+- Không truy cập filesystem của host.
+- Không truy cập Docker socket.
+- Không sử dụng privileged container hoặc quyền quản trị host.
+- Không chạy lệnh shell tùy ý ngoài cơ chế sandbox được kiểm soát.
+- Không cho phép path traversal hoặc thao tác ngoài workspace.
+- Cài dependency phải kiểm tra tên gói và thực thi trong sandbox.
+
+Quyền rộng không đồng nghĩa với bỏ kiểm soát bảo mật.
+
+5. QUY TRÌNH SỬA LỖI
+
+Triển khai một quy trình thống nhất:
+
+Bước 1 — Diagnose
+
+Thu thập lỗi thực tế từ:
+
+- Build.
+- Test.
+- Runtime.
+- Backend/API.
+- Database.
+- Preview/UI.
+- Console và server logs.
+
+Bước 2 — Investigate
+
+Agent tự tìm kiếm, đọc và đối chiếu các file liên quan. Không sửa ngay khi chưa hiểu nguyên nhân.
+
+Bước 3 — Root Cause
+
+Xác định nguyên nhân gốc, phân biệt lỗi trực tiếp và lỗi dây chuyền.
+
+Bước 4 — Repair Plan
+
+Đưa ra kế hoạch sửa ngắn gọn, xác định phạm vi và rủi ro.
+
+Bước 5 — Snapshot
+
+Tạo snapshot trước khi thực hiện thay đổi có rủi ro.
+
+Bước 6 — Execute
+
+Dùng Tool-calling để sửa code, tạo file, tạo thư mục hoặc cài dependency nếu thực sự cần.
+
+Bước 7 — Verify
+
+Chạy lại kiểm tra đã thất bại trước đó, sau đó kiểm tra các phần liên quan để tránh gây hồi quy.
+
+Bước 8 — Report
+
+Báo cáo rõ kết quả và bằng chứng.
+
+6. CƠ CHẾ KIỂM SOÁT CHI PHÍ VÀ RETRY
+
+- Không gọi AI nhiều lần cho những kiểm tra có thể thực hiện bằng code.
+- Không lặp lại cùng một phương án sửa nếu lỗi và bằng chứng không thay đổi.
+- Có giới hạn vòng sửa lỗi, thời gian và số lần gọi model.
+- Ngân sách sửa lỗi thích ứng với độ phức tạp, mức độ rủi ro và tiến độ thực tế.
+- Khi không có tiến triển, dừng và báo cáo nguyên nhân.
+- Không âm thầm sử dụng API trả phí.
+- Không báo thành công chỉ vì model trả lời rằng đã sửa xong.
+
+7. KIỂM THỬ BẮT BUỘC
+
+Kiểm tra các trường hợp:
+
+1. Model yếu tạo ứng dụng, model mạnh sửa lỗi.
+2. Model mạnh tạo ứng dụng, model khác tiếp quản sửa lỗi.
+3. Model không hỗ trợ Tool-calling.
+4. Provider hết quota hoặc mất kết nối.
+5. Agent phải tạo file mới ngoài danh sách file ban đầu.
+6. Agent phải tạo thư mục mới.
+7. Agent phải sửa lỗi liên quan nhiều file.
+8. Agent phải cài dependency.
+9. Lỗi frontend, backend, API và database.
+10. Lỗi runtime và Preview.
+11. Snapshot và restore.
+12. Từ chối truy cập file ngoài workspace.
+13. Không được phép sử dụng model trả phí nhưng hệ thống phát hiện chỉ có model trả phí phù hợp.
+14. Kiểm tra không lặp vô hạn và không báo PASS giả.
+
+Phải kiểm tra Tool-calling thật với provider thật khi có điều kiện. Mock chỉ được dùng để kiểm thử logic điều phối, không được xem là bằng chứng Agent sửa code thành công.
+
+8. BẢO TOÀN HỆ THỐNG
+
+Không được tùy tiện xóa, viết lại hoặc làm hỏng:
+
+- "src/i18n/" và toàn bộ 14 ngôn ngữ hiện có.
+- "src/ai/providers/", đặc biệt "gemini.js", "deepseek.js" và các provider khác.
+- "solohost/".
+- "providers/".
+- API hiện có.
+- Database và dữ liệu người dùng.
+- Create / Improve / Upgrade.
+- SoloHost runtime, cấu hình container và bảo mật.
+
+Giữ nguyên mục tiêu sản phẩm: một App Builder quốc tế tinh gọn, dễ sử dụng cho người phổ thông, đa ngôn ngữ và phản hồi AI theo ngôn ngữ người dùng.
+
+Chỉ sửa các thành phần thực sự cần thiết cho mục tiêu nâng cấp.
+
+9. QUY TRÌNH THỰC HIỆN
+
+- Kiểm tra phiên bản và trạng thái Git ban đầu.
+- Chạy "npm ci" và kiểm tra baseline trước khi sửa.
+- Lập danh sách file dự kiến thay đổi và giải thích lý do.
+- Thực hiện nâng cấp theo từng phần nhỏ.
+- Không ghi đè thay đổi sẵn có của người dùng.
+- Chạy test, build và các kiểm tra phù hợp sau khi sửa.
+- So sánh kết quả trước và sau.
+- Không bỏ qua test thất bại để tạo báo cáo PASS.
+- Nếu môi trường không cho phép chạy một kiểm tra, ghi rõ "NOT_TESTED".
+
+10. TIÊU CHÍ NGHIỆM THU
+
+Chỉ được xem là hoàn thành khi chứng minh được:
+
+- Model sửa lỗi có thể khác model tạo ứng dụng.
+- Có cơ chế chọn model mạnh hơn dựa trên năng lực thực tế.
+- Tool-calling thực sự hoạt động.
+- Agent tự khám phá workspace, không phụ thuộc danh sách file cố định.
+- Agent có thể tạo file và thư mục mới.
+- Agent có thể sửa lỗi nhiều file và chạy kiểm thử.
+- Có bảo vệ workspace và thông tin bí mật.
+- Có kiểm soát chi phí, retry và snapshot.
+- Không làm hỏng provider, đa ngôn ngữ hoặc SoloHost.
+- Các kiểm thử quan trọng có kết quả thực tế.
+
+11. BÁO CÁO CUỐI
+
+Tạo "UPGRADE_REPORT.md", gồm:
+
+1. Kiến trúc trước và sau nâng cấp.
+2. Nguyên nhân các hạn chế đã phát hiện.
+3. Những file đã sửa và lý do.
+4. Những file mới đã tạo.
+5. Cơ chế chọn model sửa lỗi.
+6. Cơ chế cấp quyền workspace.
+7. Kết quả kiểm thử và bằng chứng.
+8. Chi phí/rủi ro và giới hạn còn lại.
+9. Các vấn đề chưa giải quyết.
+
+Phân loại bắt buộc:
+
+- "ĐÃ CHẠY": Có thực thi và bằng chứng thực tế.
+- "CHƯA CHẠY": Chưa thực hiện.
+- "NOT_TESTED": Không đủ điều kiện kiểm chứng.
+
+YÊU CẦU CUỐI CÙNG: Hãy ưu tiên giải pháp đơn giản, tận dụng kiến trúc hiện tại, ít phát sinh AI call, không tạo pipeline song song, không sửa lan man. Mục tiêu là giúp cả model yếu lẫn model mạnh đều có thể hoàn thành nhiệm vụ nhờ cơ chế điều phối và tiếp quản sửa lỗi thông minh. Không tuyên bố hoàn thành nếu chưa có bằng chứng kiểm chứng.
+
+
+UPGRADE: Strong-Model Repair Escalation + Dynamic Workspace Permissions
+
+App Builder for Pi SoloHost
+
+1. MỤC TIÊU
+
+Nâng cấp cơ chế sửa lỗi của App Builder theo hướng:
+
+- AI Model yếu có thể đảm nhiệm việc tạo ứng dụng.
+- Khi gặp lỗi phức tạp, Builder tự động chuyển nhiệm vụ sửa lỗi cho model mạnh hơn có khả năng Tool-calling thực sự.
+- Model sửa lỗi được phép chủ động khám phá và thao tác trên toàn bộ workspace của dự án, không bị giới hạn vào danh sách file dự đoán trước.
+- Có thể đọc, tạo, sửa, xóa, di chuyển file, tạo thư mục, cài đặt dependency, chạy kiểm thử và kiểm tra Preview trong phạm vi sandbox được phép.
+- Không tạo thêm pipeline thực thi song song. Tận dụng kiến trúc Hybrid và Agent Tool-calling hiện có.
+
+Nguyên tắc: Model tạo ứng dụng và model sửa lỗi là hai vai trò độc lập. Không bắt buộc chúng phải là cùng một model.
+
+2. KHẢO SÁT TRƯỚC KHI SỬA
+
+Đọc code thực tế và xác định chính xác:
+
+- Cơ chế lựa chọn model và provider.
+- Cơ chế đánh giá năng lực Tool-calling của model.
+- Luồng phát hiện lỗi và điều phối sửa lỗi.
+- "selectEscalationTier()" trong "src/panel/engine-router.js".
+- Các điểm gọi hàm lựa chọn escalation trong "src/panel/dispatcher.js".
+- Cơ chế khóa model hiện tại ("lockModel").
+- Tool registry và quyền thực thi trong "src/ai/agent-tools.js".
+- Dynamic Workspace Permissions và cơ chế bảo vệ đường dẫn.
+- Snapshot, restore, test, build, runtime và Preview.
+
+Đặc biệt kiểm tra và xử lý vấn đề: "dispatcher.js" có thể không truyền "modelTier" vào "selectEscalationTier()", khiến nhận diện model yếu không hoạt động đúng như thiết kế.
+
+Không kết luận dựa trên tên model. Phải kiểm tra năng lực thực tế và metadata của provider.
+
+3. NÂNG CẤP MODEL ESCALATION
+
+Thiết kế cơ chế tự động lựa chọn model sửa lỗi:
+
+1. Model hiện tại thực hiện nhiệm vụ tạo hoặc chỉnh sửa ứng dụng.
+2. Builder chạy kiểm tra và thu thập bằng chứng lỗi.
+3. Phân loại mức độ phức tạp và nguyên nhân lỗi.
+4. Tìm model mạnh hơn có Tool-calling thực sự trong danh sách provider/model đã cấu hình và được người dùng cho phép.
+5. Chuyển ngữ cảnh, log, lỗi, kết quả kiểm thử và các file liên quan cho model sửa lỗi.
+6. Model sửa lỗi sử dụng Agent Tools để điều tra và khắc phục.
+7. Chạy lại kiểm thử liên quan và kiểm tra hồi quy.
+8. Báo cáo kết quả trung thực.
+
+Quy tắc lựa chọn model:
+
+- Ưu tiên model có năng lực lập trình và Tool-calling tốt nhất trong các model đang khả dụng.
+- Không mặc định DeepSeek, Gemini hoặc bất kỳ nhà cung cấp cụ thể nào.
+- Không khóa model sửa lỗi vào model tạo ứng dụng.
+- Không xem model có tên chứa chữ Pro hoặc Advanced là đương nhiên mạnh hơn.
+- Kiểm tra khả năng Tool-calling bằng metadata hoặc kiểm tra tương thích thực tế.
+- Không tự động chuyển sang model trả phí nếu chưa được người dùng cho phép hoặc vượt chính sách chi phí.
+- Nếu không tìm được model phù hợp, thông báo rõ và dừng escalation; không giả lập thành công.
+
+4. DYNAMIC WORKSPACE PERMISSIONS
+
+Agent sửa lỗi phải có quyền thao tác linh hoạt trên toàn bộ workspace dự án.
+
+Cho phép trong sandbox:
+
+- Liệt kê và khám phá thư mục, file.
+- Tìm kiếm nội dung và đọc file.
+- Tạo thư mục và file mới ở bất kỳ vị trí hợp lệ nào trong workspace.
+- Chỉnh sửa, xóa và di chuyển file.
+- Phân tích frontend, backend, API, database, cấu hình và test.
+- Cài đặt npm dependency khi cần thiết.
+- Chạy test, build, lint và các lệnh sandbox được cho phép.
+- Khởi động ứng dụng và kiểm tra Preview.
+- Đọc log và phân tích lỗi runtime.
+- Tạo snapshot trước khi thay đổi và khôi phục khi cần.
+
+Không giới hạn Agent vào danh sách file được dự đoán từ Plan ban đầu. Agent phải tự khám phá các file liên quan và mở rộng phạm vi điều tra khi có bằng chứng.
+
+Giới hạn bảo mật bắt buộc:
+
+- Chỉ thao tác trong workspace dự án và sandbox được cấp quyền.
+- Không đọc hoặc tiết lộ ".env", API key, token, private key và thông tin bí mật.
+- Không truy cập filesystem của host.
+- Không truy cập Docker socket.
+- Không sử dụng privileged container hoặc quyền quản trị host.
+- Không chạy lệnh shell tùy ý ngoài cơ chế sandbox được kiểm soát.
+- Không cho phép path traversal hoặc thao tác ngoài workspace.
+- Cài dependency phải kiểm tra tên gói và thực thi trong sandbox.
+
+Quyền rộng không đồng nghĩa với bỏ kiểm soát bảo mật.
+
+5. QUY TRÌNH SỬA LỖI
+
+Triển khai một quy trình thống nhất:
+
+Bước 1 — Diagnose
+
+Thu thập lỗi thực tế từ:
+
+- Build.
+- Test.
+- Runtime.
+- Backend/API.
+- Database.
+- Preview/UI.
+- Console và server logs.
+
+Bước 2 — Investigate
+
+Agent tự tìm kiếm, đọc và đối chiếu các file liên quan. Không sửa ngay khi chưa hiểu nguyên nhân.
+
+Bước 3 — Root Cause
+
+Xác định nguyên nhân gốc, phân biệt lỗi trực tiếp và lỗi dây chuyền.
+
+Bước 4 — Repair Plan
+
+Đưa ra kế hoạch sửa ngắn gọn, xác định phạm vi và rủi ro.
+
+Bước 5 — Snapshot
+
+Tạo snapshot trước khi thực hiện thay đổi có rủi ro.
+
+Bước 6 — Execute
+
+Dùng Tool-calling để sửa code, tạo file, tạo thư mục hoặc cài dependency nếu thực sự cần.
+
+Bước 7 — Verify
+
+Chạy lại kiểm tra đã thất bại trước đó, sau đó kiểm tra các phần liên quan để tránh gây hồi quy.
+
+Bước 8 — Report
+
+Báo cáo rõ kết quả và bằng chứng.
+
+6. CƠ CHẾ KIỂM SOÁT CHI PHÍ VÀ RETRY
+
+- Không gọi AI nhiều lần cho những kiểm tra có thể thực hiện bằng code.
+- Không lặp lại cùng một phương án sửa nếu lỗi và bằng chứng không thay đổi.
+- Có giới hạn vòng sửa lỗi, thời gian và số lần gọi model.
+- Ngân sách sửa lỗi thích ứng với độ phức tạp, mức độ rủi ro và tiến độ thực tế.
+- Khi không có tiến triển, dừng và báo cáo nguyên nhân.
+- Không âm thầm sử dụng API trả phí.
+- Không báo thành công chỉ vì model trả lời rằng đã sửa xong.
+
+7. KIỂM THỬ BẮT BUỘC
+
+Kiểm tra các trường hợp:
+
+1. Model yếu tạo ứng dụng, model mạnh sửa lỗi.
+2. Model mạnh tạo ứng dụng, model khác tiếp quản sửa lỗi.
+3. Model không hỗ trợ Tool-calling.
+4. Provider hết quota hoặc mất kết nối.
+5. Agent phải tạo file mới ngoài danh sách file ban đầu.
+6. Agent phải tạo thư mục mới.
+7. Agent phải sửa lỗi liên quan nhiều file.
+8. Agent phải cài dependency.
+9. Lỗi frontend, backend, API và database.
+10. Lỗi runtime và Preview.
+11. Snapshot và restore.
+12. Từ chối truy cập file ngoài workspace.
+13. Không được phép sử dụng model trả phí nhưng hệ thống phát hiện chỉ có model trả phí phù hợp.
+14. Kiểm tra không lặp vô hạn và không báo PASS giả.
+
+Phải kiểm tra Tool-calling thật với provider thật khi có điều kiện. Mock chỉ được dùng để kiểm thử logic điều phối, không được xem là bằng chứng Agent sửa code thành công.
+
+8. BẢO TOÀN HỆ THỐNG
+
+Không được tùy tiện xóa, viết lại hoặc làm hỏng:
+
+- "src/i18n/" và toàn bộ 14 ngôn ngữ hiện có.
+- "src/ai/providers/", đặc biệt "gemini.js", "deepseek.js" và các provider khác.
+- "solohost/".
+- "providers/".
+- API hiện có.
+- Database và dữ liệu người dùng.
+- Create / Improve / Upgrade.
+- SoloHost runtime, cấu hình container và bảo mật.
+
+Giữ nguyên mục tiêu sản phẩm: một App Builder quốc tế tinh gọn, dễ sử dụng cho người phổ thông, đa ngôn ngữ và phản hồi AI theo ngôn ngữ người dùng.
+
+Chỉ sửa các thành phần thực sự cần thiết cho mục tiêu nâng cấp.
+
+9. QUY TRÌNH THỰC HIỆN
+
+- Kiểm tra phiên bản và trạng thái Git ban đầu.
+- Chạy "npm ci" và kiểm tra baseline trước khi sửa.
+- Lập danh sách file dự kiến thay đổi và giải thích lý do.
+- Thực hiện nâng cấp theo từng phần nhỏ.
+- Không ghi đè thay đổi sẵn có của người dùng.
+- Chạy test, build và các kiểm tra phù hợp sau khi sửa.
+- So sánh kết quả trước và sau.
+- Không bỏ qua test thất bại để tạo báo cáo PASS.
+- Nếu môi trường không cho phép chạy một kiểm tra, ghi rõ "NOT_TESTED".
+
+10. TIÊU CHÍ NGHIỆM THU
+
+Chỉ được xem là hoàn thành khi chứng minh được:
+
+- Model sửa lỗi có thể khác model tạo ứng dụng.
+- Có cơ chế chọn model mạnh hơn dựa trên năng lực thực tế.
+- Tool-calling thực sự hoạt động.
+- Agent tự khám phá workspace, không phụ thuộc danh sách file cố định.
+- Agent có thể tạo file và thư mục mới.
+- Agent có thể sửa lỗi nhiều file và chạy kiểm thử.
+- Có bảo vệ workspace và thông tin bí mật.
+- Có kiểm soát chi phí, retry và snapshot.
+- Không làm hỏng provider, đa ngôn ngữ hoặc SoloHost.
+- Các kiểm thử quan trọng có kết quả thực tế.
+
+11. BÁO CÁO CUỐI
+
+Tạo "UPGRADE_REPORT.md", gồm:
+
+1. Kiến trúc trước và sau nâng cấp.
+2. Nguyên nhân các hạn chế đã phát hiện.
+3. Những file đã sửa và lý do.
+4. Những file mới đã tạo.
+5. Cơ chế chọn model sửa lỗi.
+6. Cơ chế cấp quyền workspace.
+7. Kết quả kiểm thử và bằng chứng.
+8. Chi phí/rủi ro và giới hạn còn lại.
+9. Các vấn đề chưa giải quyết.
+
+Phân loại bắt buộc:
+
+- "ĐÃ CHẠY": Có thực thi và bằng chứng thực tế.
+- "CHƯA CHẠY": Chưa thực hiện.
+- "NOT_TESTED": Không đủ điều kiện kiểm chứng.
+
+YÊU CẦU CUỐI CÙNG: Hãy ưu tiên giải pháp đơn giản, tận dụng kiến trúc hiện tại, ít phát sinh AI call, không tạo pipeline song song, không sửa lan man. Mục tiêu là giúp cả model yếu lẫn model mạnh đều có thể hoàn thành nhiệm vụ nhờ cơ chế điều phối và tiếp quản sửa lỗi thông minh. Không tuyên bố hoàn thành nếu chưa có bằng chứng kiểm chứng.
+

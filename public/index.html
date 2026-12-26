@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>App Builder — Pi SoloHost</title>
+  <meta name="description" content="Build, test, repair, and publish simple SoloHost apps with AI." />
+  <meta property="og:title" content="App Builder — Pi SoloHost" />
+  <meta property="og:description" content="Build, test, repair, and publish simple SoloHost apps with AI." />
+  <meta name="theme-color" content="#0e1116">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/ai-icon.png">
+  <link rel="stylesheet" href="/styles.css?v=1.51.0">
+  <style>.paf-made-by{position:fixed;right:8px;bottom:8px;width:min(72px,12vw);max-width:12vw;height:auto;object-fit:contain;opacity:.5;background:transparent;padding:0;border:0;box-shadow:none;filter:none;pointer-events:none;z-index:30}</style>
+</head>
+<body data-ui-simple="1">
+  <div id="app">
+    <header class="hero">
+      <img src="/banner.png" alt="App Builder — Pi SoloHost">
+    </header>
+
+    <header class="top">
+      <div class="brand">
+        <img class="logoMark" src="/app-logo.jpg" alt="App Builder logo">
+        <div>
+          <h1>App Builder</h1>
+          <p data-i18n="brand.tagline">Pi SoloHost ( idea in app out )</p>
+        </div>
+      </div>
+
+      <div class="topRight">
+        <select id="projectSelect" class="topProjectSelect" aria-label="Project" title="Select app">
+          <option value="" data-i18n="project.newApp">New app</option>
+        </select>
+
+        <button id="templatesBtn" class="iconBtn templatesBtn templates-off" type="button" title="TEMP ON/OFF — templates for new apps" aria-pressed="false" data-i18n-title="composer.templatesToggle">TEMP OFF</button>
+
+        <div id="aiModelPicker" class="aiModelPicker">
+          <button id="aiModelBtn" class="aiModelBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="aiModelPopover" aria-label="AI model" title="AI model">
+            <span id="aiModelBtnTier" class="aiTierBadge aiTierAuto" aria-hidden="true">AI</span>
+            <span id="aiModelBtnLabel" class="aiModelBtnLabel" data-i18n="ai.autoLabel">Auto</span>
+            <span id="aiModelBtnLock" class="aiModelBtnLock" hidden aria-hidden="true">🔒</span>
+            <span class="aiModelBtnCaret" aria-hidden="true">▾</span>
+          </button>
+          <div id="aiModelPopover" class="aiModelPopover" hidden>
+            <div class="aiModelSearchWrap">
+              <input id="aiModelSearch" class="aiModelSearch" type="search" autocomplete="off" spellcheck="false" placeholder="Search model or provider…" data-i18n-placeholder="ai.searchPlaceholder" aria-label="Search AI models" aria-controls="aiModelList">
+              <button id="aiModelRefreshBtn" class="aiModelIconBtn" type="button" title="Refresh latest models from API keys" aria-label="Refresh latest models from API keys" data-i18n-title="ai.refreshModels">↻</button>
+            </div>
+            <div id="aiModelStatusBar" class="aiModelStatusBar" hidden aria-live="polite"></div>
+            <div id="aiModelEditor" class="aiModelEditor" hidden>
+              <div class="aiModelEditorTitle" id="aiModelEditorTitle" data-i18n="ai.addModelTitle">Add / edit model</div>
+              <select id="aiEditConn" class="aiModelEditorField" aria-label="Connected provider"></select>
+              <input id="aiEditId" class="aiModelEditorField" type="text" autocomplete="off" spellcheck="false" placeholder="Model ID (e.g. gemini-2.5-pro)" data-i18n-placeholder="ai.modelIdPlaceholder">
+              <input id="aiEditName" class="aiModelEditorField" type="text" autocomplete="off" spellcheck="false" placeholder="Display name (optional)" data-i18n-placeholder="ai.modelNamePlaceholder">
+              <div class="aiModelEditorActions">
+                <button id="aiEditSaveBtn" class="aiModelEditorSave" type="button" data-i18n="ai.saveAndUseModel">Save &amp; use</button>
+                <button id="aiEditDeleteBtn" class="aiModelEditorDel" type="button" hidden data-i18n="ai.deleteModel">Delete</button>
+                <button id="aiEditCancelBtn" class="aiModelEditorCancel" type="button" data-i18n="ai.cancel">Cancel</button>
+              </div>
+            </div>
+            <div class="aiAutoTierRow" id="aiAutoTierRow">
+              <label class="aiAutoTierLabel" for="aiAutoTierSelect" id="aiAutoTierLabel" data-i18n="ai.autoTier.label">AI: Auto level</label>
+              <select id="aiAutoTierSelect" class="aiAutoTierSelect" aria-label="AI Auto level">
+                <option value="medium" data-i18n="ai.autoTier.medium">Medium — Free accounts</option>
+                <option value="strong" data-i18n="ai.autoTier.strong">Strong — Balanced</option>
+                <option value="max" data-i18n="ai.autoTier.max">Max — Paid accounts</option>
+              </select>
+              <div class="aiAutoTierHint" id="aiAutoTierHint" data-i18n="ai.autoTier.hintMedium"></div>
+            </div>
+            <div id="aiModelList" class="aiModelList" role="listbox" aria-label="Available AI models"></div>
+            <div class="aiModelFooter">
+              <div class="aiModelFooterMeta">
+                <span id="aiModelCount" class="aiModelCount">0</span>
+                <button id="aiModelAddBtn" class="aiModelAddBtn" type="button" data-i18n="ai.addModelBtn">＋ Add model</button>
+              </div>
+              <button id="aiModelManageBtn" class="aiModelManageBtn" type="button" data-i18n="ai.manageLabel">＋ Add / manage AI…</button>
+            </div>
+          </div>
+        </div>
+
+        <button id="previewToggleBtn" class="iconBtn previewToggleBtn" type="button" title="Toggle Preview" aria-label="Toggle Preview" aria-pressed="false">🖥</button>
+
+        <button id="settingsBtn" class="iconBtn" type="button" title="Settings" aria-label="Settings">⚙</button>
+
+        <select id="langSelect" class="langSelect" aria-label="Language" title="Language / Ngôn ngữ">
+          <option value="en">EN · English</option>
+          <option value="vi">VI · Tiếng Việt</option>
+          <option value="id">ID · Bahasa Indonesia</option>
+          <option value="fil">FIL · Filipino</option>
+          <option value="es">ES · Español</option>
+          <option value="pt-BR">PT-BR · Português</option>
+          <option value="hi">HI · हिन्दी</option>
+          <option value="ar">AR · العربية</option>
+          <option value="tr">TR · Türkçe</option>
+          <optgroup label="More languages" data-i18n-label="lang.moreGroup">
+            <option value="zh">ZH · 中文</option>
+            <option value="ja">JA · 日本語</option>
+            <option value="ko">KO · 한국어</option>
+            <option value="fr">FR · Français</option>
+            <option value="de">DE · Deutsch</option>
+          </optgroup>
+        </select>
+        <button id="langToggle" class="iconBtn langToggle" type="button" title="Language / Ngôn ngữ" aria-label="Language" hidden>EN</button>
+
+        <span id="workPill" class="pill ready" data-i18n="st.statusReady">Ready</span>
+        <button id="liveBtn" class="pill live" hidden type="button" title="Stop the test app" style="display:none!important" aria-hidden="true">Live · Stop</button>
+      </div>
+    </header>
+
+    <!-- Workspace: natural single-pane chat on portrait phones (full-screen preview on tap); split-view on landscape & desktop -->
+    <div class="workspaceGrid" id="workspaceGrid">
+      <main class="chatShell">
+        <section id="chat" class="chat">
+          <div id="embeddedPlanHost" class="embeddedPlanHost" hidden aria-hidden="true" style="display:none!important"></div>
+        </section>
+
+        <button id="jumpDown" class="jump" hidden title="Jump to new messages" aria-label="Jump down">↓</button>
+
+        <div id="busyBar" class="busy" hidden>
+          <span class="spinner"></span>
+          <span id="busyText" data-i18n="status.working">Working…</span>
+        </div>
+
+        <div id="chatPlanProgress" class="chatPlanProgress" hidden aria-hidden="true" title="Plan progress">
+          <div class="chatPlanProgressTrack" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="chatPlanProgressBar" aria-label="Plan progress">
+            <div class="chatPlanProgressFill" id="chatPlanProgressFill"></div>
+          </div>
+        </div>
+
+        <section class="composer">
+          <div class="contextChipRow" id="contextChipRow">
+            <div class="selectedElChip" id="selectedElChip" hidden>
+              <span class="selectedElDot" aria-hidden="true">👆</span>
+              <span class="selectedElText" id="selectedElText"></span>
+              <button type="button" class="selectedElClear" id="selectedElClear" aria-label="Clear selected element" title="Clear">×</button>
+            </div>
+          </div>
+
+          <input id="importZipInput" type="file" accept=".zip,application/zip" hidden>
+
+          <div class="quickActions" id="quickActions">
+            <button type="button" id="planModeBtn" class="qaBtn planModeBtn" hidden aria-hidden="true" style="display:none!important" aria-pressed="true" title="Plan approval is always active">📋 <span id="planModeLabel" data-i18n="agent.planMode">Plan mode</span></button>
+            <button type="button" id="btnPublish" class="qaBtn" data-action="publish" data-i18n="qa.publish">🚀 Publish</button>
+            <button type="button" id="btnVersions" class="qaBtn" data-action="versions" data-i18n="qa.versions">🕘 Versions</button>
+          </div>
+
+          <div class="inputRow">
+            <button id="attachBtn" class="attach" type="button" title="Attach files" aria-label="Attach files">📎</button>
+
+            <input id="fileInput" type="file" multiple hidden accept=".zip,.pdf,.docx,.xlsx,.txt,.md,.json,.yaml,.yml,.js,.ts,.jsx,.tsx,.html,.css,.py,.go,.rs,.java,.php,.sql,.csv,.png,.jpg,.jpeg,.gif,.webp">
+
+            <textarea id="message" rows="2" placeholder="Describe the app you want to create or the changes you need..." data-i18n-placeholder="chat.placeholder"></textarea>
+
+            <button id="sendBtn" class="send" type="button" title="Send" aria-label="Send">➤</button>
+            <button id="moreBtn" class="moreBtn" type="button" title="More" aria-haspopup="true" aria-label="More actions">⋯</button>
+            <div id="moreMenu" class="moreMenu" hidden>
+              <button type="button" data-more="export" data-i18n="more.zip">⬇ Download ZIP</button>
+              <button type="button" data-more="import" data-i18n="more.import">⬆ Import ZIP</button>
+              <button type="button" data-more="compare-import" data-i18n="more.compareImport">📋 Compare import</button>
+              <button type="button" data-more="sandbox" data-i18n="more.sandbox">🧪 Sandbox</button>
+              <button type="button" data-more="script-run" data-i18n="more.scriptRun">📦 Run script on PC</button>
+              <button type="button" data-more="script-github" data-i18n="more.scriptGithub">⬆ GitHub push script</button>
+              <button type="button" data-more="rollback" data-i18n="more.rollback">↩ Undo</button>
+            </div>
+          </div>
+
+          <div id="attachments" class="attachments"></div>
+
+          <p class="hint" data-i18n="chat.hint">1 Idea → 2 Plan or Send → 3 Publish. I keep the next step visible.</p>
+        </section>
+      </main>
+
+      <div class="workspaceSplitter" id="workspaceSplitter" role="separator" aria-orientation="vertical" aria-label="Resize panels" title="Drag to resize" hidden></div>
+
+      <!-- Right Column: Live Preview (closed on portrait phones until tapped; side-by-side on landscape & desktop; Desktop Fullscreen covers App Builder) -->
+      <aside class="previewPane" id="previewPane" aria-label="Live app preview">
+        <div class="previewHead">
+          <button type="button" id="previewBackBtn" class="previewBackBtn" aria-label="Back to App Builder">← Back</button>
+          <div class="previewTitleWrap">
+            <span class="previewTitle" id="previewTitle">Preview</span>
+            <span class="previewMeta" id="previewMeta"></span>
+          </div>
+          <div class="previewViewportSwitch" id="previewViewportSwitch" role="group" aria-label="Preview screen size">
+            <button type="button" id="previewModeMobileBtn" class="previewSegBtn is-active" data-viewport-mode="mobile" aria-pressed="true" title="Preview in Mobile size (390px)">
+              <span aria-hidden="true">📱</span> <span data-i18n="preview.modeMobile">Mobile</span>
+            </button>
+            <button type="button" id="previewModeDesktopBtn" class="previewSegBtn" data-viewport-mode="desktop" aria-pressed="false" title="Preview in Desktop size (1280px)">
+              <span aria-hidden="true">🖥</span> <span data-i18n="preview.modeDesktop">Desktop</span>
+            </button>
+          </div>
+          <div class="previewActions">
+            <button type="button" id="previewFullscreenBtn" class="previewBtn previewDesktopBtn" aria-pressed="false" title="Full-screen preview">
+              ⛶ <span id="previewFullscreenLabel" data-i18n="preview.fullscreen">Full</span>
+            </button>
+            <button type="button" id="previewInspectBtn" class="previewBtn" aria-pressed="false" title="Pick UI element to ask Agent to edit">
+              <span aria-hidden="true">👆</span> <span id="previewInspectLabel" data-i18n="preview.pickElement">Pick</span>
+            </button>
+            <button type="button" id="previewReloadBtn" class="iconBtn previewIconBtn" title="Reload latest preview" aria-label="Reload preview">↻</button>
+            <a id="previewOpenLink" class="iconBtn previewIconBtn" href="#" target="_blank" rel="noopener noreferrer" title="Open in new tab" aria-label="Open preview" hidden>↗</a>
+            <button type="button" id="previewCloseBtn" class="iconBtn previewIconBtn" title="Hide preview" aria-label="Hide preview">✕</button>
+          </div>
+        </div>
+        <div class="previewInspectBanner" id="previewInspectBanner" hidden role="status" aria-live="polite">
+          <span class="previewInspectHint" data-i18n="preview.pickHint">Click or tap any button, text, or section on the app to select it.</span>
+          <button type="button" id="previewInspectCancelBtn" class="previewInspectCancelBtn" data-i18n="preview.pickCancel">Cancel</button>
+        </div>
+        <div class="previewBody is-mobile-viewport" id="previewBody" data-viewport="mobile">
+          <div class="previewEmpty" id="previewEmpty">
+            <div class="previewEmptyIcon" aria-hidden="true">🖥</div>
+            <h3 data-i18n="preview.emptyTitle">Live Preview</h3>
+            <p data-i18n="preview.emptyBody">Describe your app idea in chat to preview it live here. Use Pick to tap any part you want to change.</p>
+          </div>
+          <div id="previewFrameStage" class="previewFrameStage">
+            <iframe id="previewFrame" class="previewFrame" title="App live preview" hidden></iframe>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Template Library Modal -->
+  <div id="templateLibraryModal" class="modal template-modal" hidden>
+    <section class="sheet template-sheet" role="dialog" aria-modal="true" aria-labelledby="templateTitle">
+      <div class="sheetHead">
+        <div>
+          <h2 id="templateTitle">▦ Template Library</h2>
+          <p class="template-subtitle" id="templateSummary">Browse curated entries. Source, package and reference entries are clearly separated.</p>
+        </div>
+        <button id="closeTemplates" class="iconBtn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="template-matchbar">
+        <input id="templateIdea" type="search" placeholder="Describe the app you want to build…" maxlength="1200">
+        <button id="templateMatchBtn" class="primary" type="button">Find a match</button>
+      </div>
+      <div id="templateMatchStatus" class="template-match-status" aria-live="polite"></div>
+      <div class="template-toolbar">
+        <input id="templateSearch" type="search" placeholder="Search by name, feature, tag…">
+        <select id="templateCategory" aria-label="Category"><option value="">All categories</option></select>
+        <select id="templateKind" aria-label="Template type">
+          <option value="">All types</option><option value="source">Source</option><option value="package">Docker package</option><option value="reference">Reference</option>
+        </select>
+      </div>
+      <div class="template-count-row">
+        <span id="templateCount">Loading catalog…</span>
+        <span id="templateKindCounts"></span>
+      </div>
+      <div id="templateResults" class="template-results" aria-live="polite"></div>
+      <div id="templateDetail" class="template-detail" hidden></div>
+      <div class="template-footer">
+        <span>Package/reference entries are not one-click installed until a real image and SoloHost manifest are verified.</span>
+        <button id="templateScratch" type="button" class="ws-btn">Start from Scratch</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- VERSIONS MODAL -->
+  <div id="versionsModal" class="modal" hidden>
+    <div class="sheet">
+      <div class="sheetHead">
+        <h2 data-i18n="versions.title">🕘 Versions</h2>
+        <button id="closeVersions" class="iconBtn" type="button" aria-label="Close">✕</button>
+      </div>
+      <p class="info" data-i18n="versions.hint">A clean copy of your app is saved before every plan runs. Open a version to see what you asked for, or restore it.</p>
+      <button id="versionsSave" class="primary wide" type="button" data-i18n="versions.saveNow">💾 Save version now</button>
+      <p id="versionsEmpty" class="muted" hidden></p>
+      <div id="versionsList" class="verList"></div>
+    </div>
+  </div>
+
+  <!-- SETTINGS MODAL (v1.40.3 layout, optimized: API key only, auto tool-calling model, no LAN/Personal AI Hub clutter, Feedback & Logs collapsed at bottom) -->
+  <div id="settings" class="modal" hidden>
+    <div class="sheet st-sheet">
+      <div class="sheetHead">
+        <h2 data-i18n="st.title">Settings</h2>
+        <button id="closeSettings" class="iconBtn" type="button" aria-label="Close">✕</button>
+      </div>
+
+      <section class="st-group">
+        <div class="st-group-head">
+          <strong data-i18n="st.aiTitle">AI</strong>
+          <button type="button" class="st-link-btn" id="stAiNoKey" data-i18n="st.noKeyAi">I don't have a key yet →</button>
+        </div>
+        <p class="st-auto-note muted" data-i18n="st.autoModelNote">Just paste your API key. The app automatically picks the best working model for your account. If one provider runs out of balance, it switches to another connected key.</p>
+
+        <div class="aiWizardSteps" aria-label="3 steps">
+          <span data-i18n="st.wizardStep1">1. Choose a provider</span>
+          <span aria-hidden="true">·</span>
+          <button type="button" class="st-link-btn" id="stWizardKeyLink" data-i18n="st.wizardStep2">2. Get your API key</button>
+          <span aria-hidden="true">·</span>
+          <span data-i18n="st.wizardStep3">3. Paste key &amp; test</span>
+        </div>
+
+        <div class="st-row-2">
+          <label>
+            <span data-i18n="st.provider">Provider</span>
+            <select id="hubProvider">
+              <option value="gemini" selected>Google Gemini</option>
+              <option value="openai">OpenAI</option>
+              <option value="anthropic">Anthropic</option>
+              <option value="deepseek">DeepSeek</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="groq">Groq</option>
+              <option value="mistral">Mistral</option>
+              <option value="xai">xAI</option>
+              <option value="together">Together AI</option>
+              <option value="fireworks">Fireworks AI</option>
+              <option value="cerebras">Cerebras</option>
+              <option value="perplexity">Perplexity</option>
+              <option value="nvidia">NVIDIA NIM</option>
+              <option value="cohere">Cohere</option>
+              <option value="qwen">Alibaba Qwen</option>
+              <option value="ollama">Ollama (Local)</option>
+              <option value="custom">Custom OpenAI-compatible</option>
+            </select>
+          </label>
+
+          <label>
+            <span data-i18n="st.apiKey">API key</span>
+            <input id="hubKey" type="password" autocomplete="off" placeholder="Paste API key" data-i18n-placeholder="st.pasteKey">
+          </label>
+        </div>
+
+        <label id="hubBaseWrap" class="st-full" hidden>
+          <span data-i18n="st.baseUrl">Base URL</span>
+          <input id="hubBase" type="text" placeholder="https://api.example.com/v1">
+        </label>
+
+        <button id="hubAdd" class="primary wide st-btn" type="button" data-i18n="st.wizardStep3">3. Paste key &amp; test</button>
+
+        <div id="hubList" class="st-connected" hidden></div>
+      </section>
+
+      <section class="st-group">
+        <div class="st-group-head">
+          <strong data-i18n="st.ghTitle">GitHub <span class="muted st-opt">(optional)</span></strong>
+          <button type="button" class="st-link-btn" id="stGhNoKey" data-i18n="st.noKeyGh">I don't have a key yet →</button>
+        </div>
+
+        <div class="st-row-2">
+          <label>
+            <span data-i18n="st.ghOwner">Username / organization</span>
+            <input id="setGhOwner" type="text" placeholder="username or org">
+          </label>
+
+          <label>
+            <span data-i18n="st.ghToken">Token</span>
+            <input id="setGhToken" type="password" autocomplete="off" placeholder="ghp_…">
+          </label>
+        </div>
+
+        <button id="saveSettings" class="wide st-btn" type="button" data-i18n="st.save">Save</button>
+      </section>
+
+      <p id="settingsState" class="st-status muted" aria-live="polite"></p>
+
+      <details class="st-more" id="stMoreDetails">
+        <summary data-i18n="st.moreOptions">More options</summary>
+        <div class="st-more-body">
+          <label class="madeByToggle st-check-row">
+            <input id="setMadeByBadge" type="checkbox" checked>
+            <span data-i18n="settings.madeBy">Show "Made with App Builder" logo badge in apps</span>
+          </label>
+          <div class="st-more-links">
+            <button type="button" class="st-more-link" id="stOpenCatalog" data-i18n="st.openCatalog">AI provider list</button>
+            <button type="button" class="st-more-link" id="stOpenRouting" data-i18n="st.openRouting">Routing, backup & multiple keys</button>
+            <button type="button" class="st-more-link" id="stOpenHealth" data-i18n="st.openHealth">Connection status & usage</button>
+          </div>
+          <div id="pcVaultWarn" class="info pc-warn-banner" hidden></div>
+        </div>
+      </details>
+
+      <!-- Feedback & System Logs (moved from old floating AI Panel, collapsed by default) -->
+      <details class="st-more st-diag-details" id="stFeedbackLogsDetails">
+        <summary data-i18n="st.feedbackAndLogs">Feedback & System Logs</summary>
+        <div class="st-diag-body">
+          <section class="st-diag-section">
+            <h4 data-i18n="panel.tab.feedback">Feedback</h4>
+            <div id="stFbNotices" class="fb-notices muted"></div>
+            <label class="feedbackField">
+              <span data-i18n="fb.type">Type</span>
+              <select id="stFbType">
+                <option value="improvement">Improvement</option>
+                <option value="bug">Bug</option>
+                <option value="question">Question</option>
+              </select>
+            </label>
+            <label class="feedbackField">
+              <span data-i18n="fb.message">Message</span>
+              <textarea id="stFbMessage" rows="3" maxlength="2000" placeholder="Share feedback or report an issue…"></textarea>
+            </label>
+            <button type="button" id="stFbSubmit" class="primary wide st-btn" data-i18n="fb.send">Send feedback</button>
+            <p id="stFbStatus" class="st-status muted" aria-live="polite"></p>
+          </section>
+
+          <section class="st-diag-section">
+            <div class="st-group-head">
+              <h4 data-i18n="panel.tab.logs">Logs</h4>
+              <div style="display:flex;gap:6px;align-items:center">
+                <button type="button" id="stDiagExportBtn" class="ws-btn" data-i18n="st.exportDiagnostics">⬇ Export diagnostics</button>
+                <button type="button" id="stLogsRefresh" class="ws-btn">↻ Refresh</button>
+              </div>
+            </div>
+            <pre id="stLogsView" class="logs-view">Open to load logs…</pre>
+          </section>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <script>window.__APP_VERSION__ = '1.51.0';</script>
+  <script src="/i18n.js?v=1.51.0"></script>
+  <script src="/chat-scroll.js?v=1.40.3"></script>
+  <script src="/progress-checklist.js?v=1.40.3"></script>
+  <script type="module" src="/app.js?v=1.51.0"></script>
+  <script type="module" src="/templates.js?v=1.26.5"></script>
+  <img class="paf-made-by" src="/made-by.png" alt="Made with App Builder — Pi SoloHost">
+  <script>window.BUILDER_API_BASE = window.BUILDER_API_BASE || window.location.origin;</script>
+  <script src="/ai-hub-sdk.js"></script>
+  <script src="/provider-center.js?v=1.42.9"></script>
+  <script src="/feedback-module/feedback-module.js?v=1.4.77"></script>
+</body>
+</html>

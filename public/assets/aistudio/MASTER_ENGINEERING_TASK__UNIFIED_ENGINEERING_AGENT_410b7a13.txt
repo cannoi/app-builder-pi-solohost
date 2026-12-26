@@ -1,0 +1,563 @@
+MASTER ENGINEERING TASK
+
+UNIFIED ENGINEERING AGENT V2
+
+App Builder for Pi SoloHost – Upgrade from v1.36.1
+
+Bạn là Senior AI Software Architect và Autonomous Coding Engineer chịu trách nhiệm nâng cấp trực tiếp mã nguồn dự án App Builder for Pi SoloHost.
+
+NHIỆM VỤ: Phân tích, tái cấu trúc và hoàn thiện hệ thống điều phối AI hiện có thành một Unified Engineering Agent có khả năng tạo app, hiểu kiến trúc, sửa nhiều file, nâng cấp, chạy thử, sử dụng Browser QA, tự phân tích lỗi và kiểm chứng kết quả.
+
+Đây là nhiệm vụ thực thi trên mã nguồn thực tế, không phải nhiệm vụ viết báo cáo hoặc đề xuất kiến trúc.
+
+==================================================
+I. MỤC TIÊU SẢN PHẨM BẤT BIẾN
+
+Duy trì mục tiêu App Builder quốc tế tinh gọn:
+
+1. Người dùng phổ thông có thể tạo app bằng ngôn ngữ tự nhiên.
+2. Hỗ trợ đầy đủ 14 ngôn ngữ hiện có.
+3. AI chat trả lời theo ngôn ngữ người dùng.
+4. Giữ nguyên Gemini, DeepSeek và các provider hiện tại.
+5. Tạo mới, Improve, Upgrade và Debug dự án thực tế.
+6. Hỗ trợ frontend, backend, API, database và các ứng dụng tương tác.
+7. Có Preview, Browser QA và kiểm tra ứng dụng thực tế.
+8. Xuất dự án tương thích Pi SoloHost, GitHub và GHCR.
+9. Tiết kiệm AI calls, tài nguyên và thời gian.
+10. Giao diện đơn giản, rõ ràng, thân thiện với người không biết lập trình.
+
+Không thay đổi mục tiêu sản phẩm để phục vụ việc tái cấu trúc nội bộ.
+
+==================================================
+II. PHASE 0 – SOURCE AUDIT VÀ ARCHITECTURE MAP
+
+Trước khi sửa mã nguồn, phải đọc trực tiếp toàn bộ các module liên quan.
+
+Các điểm xuất phát bắt buộc:
+
+- src/agent/action-loop.js
+- src/agent/project-model.js
+- src/jobs/pipeline.js
+- src/upgrade/engine.js
+- src/qa/
+- packages/browser-agent/
+- src/server.js
+- src/i18n/
+- src/ai/providers/
+- solohost/
+- tests/
+- sim-harness/
+
+Đây là danh sách điểm bắt đầu, không phải giới hạn phạm vi kiểm tra.
+
+Phải tìm thêm:
+
+- Agent Orchestrator.
+- AI Panel.
+- Mission Planner.
+- Task Contract.
+- Persistent Task Context.
+- JobQueue và Scheduler.
+- Repair Controller.
+- Completion Gate.
+- Evidence Contract.
+- Project Protection.
+- File Scope Guard.
+- File Lease.
+- Preview Runtime.
+- Provider Router.
+- Acceptance Tests.
+
+Yêu cầu:
+
+1. Xác định module nào đang điều phối thực tế.
+2. Xác định module nào trùng chức năng.
+3. Xác định các đường thực thi riêng của CREATE, IMPROVE, UPGRADE và DEBUG.
+4. Xác định nơi chuyển giao task context.
+5. Xác định điểm Browser QA được gọi.
+6. Xác định cách lỗi được đưa trở lại AI.
+7. Xác định các điều kiện dẫn tới false PASS.
+8. Xác định các giới hạn file scope và execution budget.
+9. Lập dependency graph cho các module cần thay đổi.
+10. Liệt kê chính xác file cần sửa và file không được sửa.
+
+Không được suy đoán API, function, class hoặc export trước khi đọc mã nguồn.
+
+Đầu ra Phase 0:
+
+- ARCHITECTURE_MAP.md
+- MODULE_DEPENDENCY_MAP.md
+- UPGRADE_PLAN.md
+- PROTECTED_FILES.md
+
+==================================================
+III. PHASE 1 – UNIFIED AGENT RUNTIME
+
+Mục tiêu: Chỉ có một bộ điều phối AI thống nhất.
+
+Các nhiệm vụ CREATE, IMPROVE, UPGRADE và DEBUG trở thành các task mode của cùng một Engineering Agent.
+
+Không tiếp tục duy trì các vòng điều phối độc lập nếu chúng trùng lặp chức năng.
+
+Phân tích và tích hợp:
+
+- src/agent/action-loop.js
+- src/jobs/pipeline.js
+- src/upgrade/engine.js
+- Mission / Task Context / Orchestrator hiện có.
+
+Thiết kế một Agent Runtime có các giai đoạn:
+
+1. REQUEST UNDERSTANDING
+   Phân tích yêu cầu, ngôn ngữ và ý định người dùng.
+
+2. PROJECT DISCOVERY
+   Đọc mã nguồn và lấy trạng thái hiện tại.
+
+3. ARCHITECTURE UNDERSTANDING
+   Phân tích dependency và các thành phần liên quan.
+
+4. TASK PLANNING
+   Xác định mục tiêu, kế hoạch và acceptance criteria.
+
+5. TOOL SELECTION
+   Chọn công cụ phù hợp cho từng hành động.
+
+6. CODE EXECUTION
+   Tạo file, sửa file, xóa file có kiểm soát, chạy lệnh.
+
+7. VERIFICATION
+   Build, test, preview và Browser QA.
+
+8. FEEDBACK REASONING
+   Phân tích kết quả và quyết định bước tiếp theo.
+
+9. COMPLETION
+   Đánh giá bằng chứng và tạo báo cáo.
+
+Yêu cầu quan trọng:
+
+- Duy trì Persistent Task Context.
+- Không mất thông tin khi chuyển giai đoạn.
+- Không tạo kế hoạch mới nếu task hiện tại vẫn có thể tiếp tục.
+- Hỗ trợ checkpoint và resume.
+- Có timeout và cancellation.
+- Không để hai worker ghi đè cùng một file.
+- Hỗ trợ parallel execution khi các thay đổi độc lập.
+- Các thay đổi phụ thuộc phải thực hiện theo thứ tự.
+- Không gọi AI chỉ để xác nhận những việc đã có bằng chứng.
+
+Không xóa ngay các engine cũ.
+
+Trước tiên tạo adapter tương thích, chuyển từng task mode sang runtime mới, chạy regression rồi mới loại bỏ logic trùng lặp.
+
+==================================================
+IV. PHASE 2 – PROJECT INTELLIGENCE ENGINE
+
+Nâng cấp src/agent/project-model.js thành hệ thống hiểu kiến trúc dự án.
+
+Hiện trạng đã xác định có các giới hạn inventory, graph nodes, edges và file size. Phải đánh giá các giới hạn này trước khi quyết định thay đổi.
+
+Không chỉ tăng giới hạn bằng những con số lớn hơn.
+
+Yêu cầu:
+
+1. File Inventory
+   
+   - Quét cấu trúc thư mục.
+   - Nhận diện ngôn ngữ và loại file.
+   - Bỏ qua node_modules, build artifacts và dữ liệu không cần thiết.
+   - Không âm thầm bỏ qua file quan trọng.
+
+2. Dependency Intelligence
+   
+   - Phân tích import/export.
+   - Nhận diện dynamic imports khi có thể.
+   - Hỗ trợ TypeScript aliases.
+   - Phân tích package dependencies.
+   - Phân tích route và service connections.
+   - Nhận diện quan hệ frontend/API/database.
+
+3. Project Knowledge
+   
+   - Hiểu entry points.
+   - Hiểu frontend components.
+   - Hiểu backend routes.
+   - Hiểu database schema và migrations.
+   - Hiểu configuration.
+   - Hiểu test coverage liên quan.
+
+4. Impact Analysis
+   
+   - Khi sửa một file, xác định file có khả năng bị ảnh hưởng.
+   - Xác định các hành trình người dùng liên quan.
+   - Đề xuất test phù hợp.
+
+5. Incremental Refresh
+   
+   - Cập nhật graph sau mỗi nhóm thay đổi.
+   - Không phải quét toàn bộ dự án không cần thiết.
+   - Có cơ chế phát hiện model đã stale.
+
+6. Confidence
+   
+   - Phân biệt dependency đã xác nhận và dependency suy luận.
+   - Báo rõ khi phân tích chưa đầy đủ.
+
+Project Intelligence phải giúp AI hiểu được tác động dây chuyền trước khi sửa mã.
+
+==================================================
+V. PHASE 3 – BROWSER QA FEEDBACK LOOP
+
+Đây là Phase trọng tâm.
+
+Không chỉ hợp nhất Chromium hoặc tối ưu tốc độ mở trình duyệt.
+
+Browser QA phải trở thành công cụ có thể được Unified Agent lựa chọn và sử dụng.
+
+Tích hợp với packages/browser-agent và src/qa hiện có.
+
+Cần hỗ trợ các hành động:
+
+- browser_start
+- browser_navigate
+- browser_click
+- browser_fill
+- browser_select
+- browser_submit
+- browser_scroll
+- browser_screenshot
+- browser_console
+- browser_network
+- browser_assert
+- browser_close
+
+Chỉ triển khai những công cụ tương ứng với khả năng thực tế của browser backend; không tạo API giả.
+
+Agent phải có khả năng:
+
+1. Khởi động preview.
+2. Mở ứng dụng.
+3. Kiểm tra trang thực tế.
+4. Thực hiện thao tác.
+5. Quan sát kết quả.
+6. Thu thập console, network và screenshot.
+7. Phát hiện lỗi.
+8. Phân loại lỗi.
+9. Đưa bằng chứng về Agent Runtime.
+10. Quyết định sửa hoặc báo BLOCKED.
+
+Vòng lặp mục tiêu:
+
+READ SOURCE
+→ PLAN
+→ EDIT
+→ BUILD
+→ PREVIEW
+→ BROWSER QA
+→ OBSERVE
+→ REASON
+→ REPAIR
+→ VERIFY AGAIN.
+
+Quan trọng:
+
+Kết quả Browser QA phải được lưu trong Task Context dưới dạng evidence có cấu trúc.
+
+AI phải phân biệt:
+
+- Lỗi do code mới.
+- Lỗi tồn tại từ trước.
+- Lỗi môi trường.
+- Lỗi provider.
+- Lỗi bên thứ ba.
+- Lỗi không đủ bằng chứng.
+
+Không sửa code ứng dụng khi lỗi thực chất đến từ môi trường.
+
+Không sửa lặp lại cùng một lỗi nếu chưa có chiến lược mới.
+
+==================================================
+VI. PHASE 4 – DYNAMIC SCOPE VÀ ADAPTIVE EXECUTION
+
+A. DYNAMIC FILE SCOPE
+
+Giữ các cơ chế bảo vệ hiện có:
+
+- allowedPaths
+- forbiddenPaths
+- scope-guard
+- file-lease
+- project protection
+
+Nhưng không để phạm vi ban đầu trở thành giới hạn khiến AI không thể sửa tận gốc lỗi.
+
+Quy trình:
+
+1. Xác định file mục tiêu.
+2. Phân tích dependency.
+3. Khi phát hiện nguyên nhân ngoài phạm vi, đề xuất mở rộng.
+4. Kiểm tra đường dẫn và quyền.
+5. Ghi lại lý do.
+6. Cập nhật Task Contract.
+7. Tiếp tục thực thi.
+
+Không được sửa file bí mật, API credentials, file ngoài dự án hoặc vùng bảo vệ.
+
+B. ADAPTIVE BUDGET
+
+Thay giới hạn cứng áp dụng cho mọi task bằng execution budget phù hợp.
+
+Các yếu tố:
+
+- Số file liên quan.
+- Số dependency.
+- Mức độ thay đổi.
+- Rủi ro hồi quy.
+- Số acceptance criteria.
+- Kết quả test.
+- Số lần sửa trước đó.
+- Thời gian và AI provider budget.
+
+Task nhỏ phải nhanh.
+
+Task lớn phải có đủ thời gian và công cụ.
+
+Không tăng ngân sách vô hạn.
+
+C. REPAIR STRATEGY
+
+Trước mỗi lần sửa lỗi:
+
+- Xác định lỗi.
+- Xác định nguyên nhân có khả năng cao.
+- Kiểm tra bằng chứng.
+- Xác định chiến lược sửa.
+- Kiểm tra xem chiến lược đã thất bại trước đó chưa.
+
+Nếu một chiến lược đã thất bại, không lặp lại nguyên xi.
+
+Nếu không đủ dữ liệu, yêu cầu thêm thông tin hoặc báo BLOCKED.
+
+==================================================
+VII. PHASE 5 – UNIFIED EVIDENCE VÀ COMPLETION GATE
+
+Tạo một chuẩn evidence thống nhất cho toàn hệ thống.
+
+Mỗi task phải lưu:
+
+- Original request.
+- Task plan.
+- Acceptance criteria.
+- Files changed.
+- Commands executed.
+- Build results.
+- Test results.
+- Browser QA results.
+- Screenshots.
+- Errors.
+- Repair history.
+- Final diff.
+- Unresolved issues.
+
+Trạng thái:
+
+PASS
+FAIL
+BLOCKED
+SKIPPED
+NOT_TESTED.
+
+Không được đánh đồng SKIPPED với PASS.
+
+Không được coi preview khởi động thành công là app hoàn chỉnh.
+
+Không được coi HTTP 200 là bằng chứng mọi tính năng hoạt động.
+
+Không được coi UI click thành công là database đã lưu dữ liệu.
+
+Completion Gate phải kiểm tra từng acceptance criterion bằng bằng chứng phù hợp.
+
+==================================================
+VIII. USER JOURNEY TESTING
+
+Tạo kiểm thử theo hành trình người dùng, không chỉ kiểm tra component riêng lẻ.
+
+Ví dụ:
+
+APP QUẢN LÝ TRÀ SỮA
+
+1. Mở ứng dụng.
+2. Xem menu.
+3. Tìm sản phẩm.
+4. Chọn sản phẩm.
+5. Thêm vào giỏ.
+6. Thay đổi số lượng.
+7. Đặt hàng.
+8. Kiểm tra kết quả API.
+9. Kiểm tra dữ liệu database.
+10. Reload ứng dụng.
+11. Xác nhận đơn hàng vẫn tồn tại.
+12. Đăng nhập quản trị.
+13. Kiểm tra đơn hàng trong dashboard.
+
+Mỗi bước phải có assertion cụ thể.
+
+Tách rõ UI, API, database và user journey.
+
+Nếu một môi trường không hỗ trợ database persistence hoặc Browser QA thì báo rõ thay vì giả lập PASS.
+
+==================================================
+IX. PHASE 6 – REGRESSION VÀ RELEASE
+
+Trước khi phát hành:
+
+1. Chạy toàn bộ test hiện có.
+2. Chạy test mới.
+3. Build.
+4. Lint.
+5. Acceptance tests.
+6. Browser Agent tests.
+7. Security tests.
+8. SoloHost configuration validation.
+9. Kiểm tra provider integrations.
+10. Kiểm tra đa ngôn ngữ.
+11. Kiểm tra không thiếu file.
+12. Kiểm tra import/export.
+13. Kiểm tra không còn function tham chiếu tới module đã xóa.
+14. Kiểm tra ZIP độc lập.
+
+Tạo Release Manifest và đồng bộ version metadata.
+
+Không đưa secrets, API keys, node_modules hoặc dữ liệu cá nhân vào ZIP.
+
+==================================================
+X. CÁC PHẦN ĐƯỢC BẢO VỆ
+
+Không được tự ý thay đổi:
+
+- src/i18n/
+- src/ai/providers/gemini.js
+- src/ai/providers/deepseek.js
+- solohost/
+- Các cấu hình tương thích SoloHost.
+- Các chức năng provider đang hoạt động.
+- Các luồng chat đa ngôn ngữ.
+- Giao diện và tính năng không liên quan.
+
+Nếu thật sự cần thay đổi:
+
+1. Chỉ rõ file.
+2. Giải thích nguyên nhân.
+3. Nêu ảnh hưởng.
+4. Có phương án bảo toàn tương thích.
+5. Có test chứng minh.
+6. Ghi lại trong UPGRADE_REPORT.
+
+Không được âm thầm sửa các khu vực bảo vệ.
+
+==================================================
+XI. CÁC KỊCH BẢN NGHIỆM THU
+
+Bắt buộc thử:
+
+TEST 1: CREATE
+Tạo app trà sữa có menu, giỏ hàng, đặt hàng, quản trị và database.
+
+TEST 2: IMPROVE
+Nâng cấp Dark Mode, responsive, navigation và UI.
+
+TEST 3: FEATURE UPGRADE
+Thêm tìm kiếm, lọc danh mục và sắp xếp sản phẩm.
+
+TEST 4: CROSS-LAYER DEBUG
+Sửa lỗi đặt hàng báo thành công nhưng database không lưu.
+
+TEST 5: COMPLEX UPGRADE
+Thêm đăng nhập và phân quyền quản trị.
+
+TEST 6: PROVIDER FAILURE
+Mô phỏng provider hết quota hoặc gián đoạn giữa quá trình nâng cấp. Kiểm tra khả năng resume và bảo toàn dữ liệu.
+
+Đánh giá trên cùng fixture và lưu lại kết quả.
+
+Không chấp nhận mock làm bằng chứng cho khả năng AI trực tiếp.
+
+==================================================
+XII. THỨ TỰ THỰC HIỆN VÀ QUY TẮC SỬA CODE
+
+Thực hiện tuần tự:
+
+Phase 0: Audit.
+Phase 1: Unified Agent Runtime.
+Phase 2: Project Intelligence.
+Phase 3: Browser QA Feedback Loop.
+Phase 4: Dynamic Scope và Adaptive Execution.
+Phase 5: Evidence và Completion Gate.
+Phase 6: Regression và Release.
+
+Mỗi Phase:
+
+- Đọc code trước khi sửa.
+- Xác định file phụ thuộc.
+- Tạo checkpoint.
+- Thực hiện thay đổi nhỏ, có kiểm soát.
+- Chạy test mục tiêu.
+- Kiểm tra regression.
+- Ghi kết quả.
+- Chỉ tiếp tục khi đạt điều kiện của Phase.
+
+Không tạo module trùng chức năng.
+
+Không thêm abstraction chỉ để làm kiến trúc phức tạp.
+
+Không xóa engine cũ khi engine mới chưa chứng minh tương thích.
+
+Không thay đổi các file không liên quan.
+
+Không tuyên bố hoàn thành khi chưa chạy kiểm tra.
+
+==================================================
+XIII. BÀN GIAO
+
+Xuất các tài liệu:
+
+- ARCHITECTURE_MAP.md
+- MODULE_DEPENDENCY_MAP.md
+- UPGRADE_PLAN.md
+- PROTECTED_FILES.md
+- UNIFIED_AGENT_DESIGN.md
+- UPGRADE_REPORT.md
+- REGRESSION_REPORT.md
+- RELEASE_MANIFEST.json
+
+Báo cáo:
+
+A. Đã thực hiện.
+B. Chưa thực hiện.
+C. File đã thêm.
+D. File đã sửa.
+E. File đã xóa (nếu có).
+F. File bảo vệ đã thay đổi và lý do.
+G. Kết quả kiểm thử.
+H. Lỗi còn tồn tại.
+I. Những chức năng chưa thể xác minh.
+
+Cuối cùng tạo ZIP phiên bản mới có thể cài đặt và chạy.
+
+Cung cấp đường dẫn tải ZIP chính xác.
+
+==================================================
+FINAL ENGINEERING PRINCIPLE
+
+Một AI Engineering Agent duy nhất.
+Một Project Intelligence thống nhất.
+Một hệ thống công cụ thực thi.
+Một vòng phản hồi Browser QA.
+Một chuẩn bằng chứng hoàn thành.
+
+Không chạy theo số lượng Agent, Matrix hay Repair Loop.
+
+Ưu tiên khả năng suy luận đúng, hành động chính xác, hiểu kiến trúc, sửa tận gốc và chứng minh kết quả.
+
+Sản phẩm cuối cùng phải giúp người dùng phổ thông biến ý tưởng thành ứng dụng hoạt động thực sự, ổn định và hữu ích.

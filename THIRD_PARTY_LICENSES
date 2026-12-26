@@ -1,0 +1,17 @@
+# Third-Party Licenses
+
+## 1. Awesome Free AI APIs (Provider Catalog Seed Metadata)
+- Source: https://github.com/RitOnchain/awesome-free-ai-apis
+- Author: @RitOnchain
+- Data & written content license: **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/)
+- Code/script reference license: **MIT**
+- Used in: `src/ai/hub/data/providers-seed.json`, `src/ai/hub/data/models-seed.json`, `src/ai/hub/data/best-picks-seed.json`, validation logic pattern in `src/ai/hub/catalog-validator.js`.
+- Changes were made to normalize schemas, merge built-in provider IDs, remove ended entries, and add local avatar/privacy/guide metadata.
+
+## 2. Runtime npm Dependencies
+Runtime dependencies remain unchanged from `package.json`:
+- `@octokit/rest` (MIT)
+- `acorn` (MIT)
+- `acorn-walk` (MIT)
+- `playwright` (Apache-2.0)
+- `yaml` (ISC)

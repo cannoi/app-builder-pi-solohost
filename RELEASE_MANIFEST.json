@@ -1,0 +1,13 @@
+{
+  "name": "pi-app-factory",
+  "version": "1.51.5",
+  "edition": "v1.51.5-everyday-users",
+  "generatedAt": "2026-12-25T15:48:10.176488+00:00",
+  "fileCount": 1305,
+  "protectedDirsVerified": [
+    "src/projects/",
+    "src/ai/providers/",
+    "src/i18n/",
+    "solohost/"
+  ]
+}

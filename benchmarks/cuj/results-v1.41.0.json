@@ -1,0 +1,133 @@
+{
+  "version": "1.41.0",
+  "kind": "mechanics-with-scripted-models",
+  "note": "Measures agent-loop mechanics, not model intelligence. legacyModel is modeled, not measured. No Dyad numbers: Dyad was not run.",
+  "rows": [
+    {
+      "id": "create-app",
+      "title": "Create a small app from an idea",
+      "pass": true,
+      "detail": "",
+      "aiCalls": 3,
+      "toolCalls": 7,
+      "promptChars": 3403,
+      "toolResultChars": 649,
+      "filesTouched": 6,
+      "filesExpected": 6,
+      "editPrecision": 1,
+      "linesChanged": 8,
+      "legacyModel": {
+        "aiCalls": 3,
+        "bytesRewritten": null,
+        "note": "ANALYSIS_PLAN + codegen + optional phase 2 (measured in sim: 2–3)"
+      },
+      "stopReason": "finish",
+      "wallMs": 64
+    },
+    {
+      "id": "precise-edit",
+      "title": "\"Make the Start button green\" in a 5-file app",
+      "pass": true,
+      "detail": "",
+      "aiCalls": 4,
+      "toolCalls": 3,
+      "promptChars": 3307,
+      "toolResultChars": 458,
+      "filesTouched": 1,
+      "filesExpected": 1,
+      "editPrecision": 1,
+      "linesChanged": 2,
+      "legacyModel": {
+        "aiCalls": 1,
+        "bytesRewritten": 2331,
+        "note": "JSON patch returns the WHOLE changed file"
+      },
+      "stopReason": "finish",
+      "wallMs": 3
+    },
+    {
+      "id": "fix-bug",
+      "title": "Fix a syntax error and prove it with a check",
+      "pass": true,
+      "detail": "",
+      "aiCalls": 3,
+      "toolCalls": 2,
+      "promptChars": 2575,
+      "toolResultChars": 504,
+      "filesTouched": 1,
+      "filesExpected": 1,
+      "editPrecision": 1,
+      "linesChanged": 2,
+      "legacyModel": {
+        "aiCalls": 1,
+        "bytesRewritten": 28,
+        "note": "JSON patch; verification happens in a later pipeline stage"
+      },
+      "stopReason": "repeated_tool_batch",
+      "wallMs": 27
+    },
+    {
+      "id": "multi-file-feature",
+      "title": "Add an API endpoint + wire it in the UI",
+      "pass": true,
+      "detail": "",
+      "aiCalls": 3,
+      "toolCalls": 4,
+      "promptChars": 2948,
+      "toolResultChars": 532,
+      "filesTouched": 2,
+      "filesExpected": 2,
+      "editPrecision": 1,
+      "linesChanged": 4,
+      "legacyModel": {
+        "aiCalls": 1,
+        "bytesRewritten": 3695,
+        "note": "JSON patch returns both whole files"
+      },
+      "stopReason": "finish",
+      "wallMs": 2
+    },
+    {
+      "id": "ask-no-edit",
+      "title": "Question about the code must not change anything (plan/ask mode)",
+      "pass": true,
+      "detail": "",
+      "aiCalls": 2,
+      "toolCalls": 1,
+      "promptChars": 1177,
+      "toolResultChars": 255,
+      "filesTouched": 0,
+      "filesExpected": 0,
+      "editPrecision": 1,
+      "linesChanged": 0,
+      "legacyModel": {
+        "aiCalls": 1,
+        "bytesRewritten": null,
+        "note": "chat answer from pre-assembled context"
+      },
+      "stopReason": "finish",
+      "wallMs": 1
+    },
+    {
+      "id": "unsafe-writes",
+      "title": "Secrets / traversal / symlink-style paths are refused",
+      "pass": true,
+      "detail": "",
+      "aiCalls": 2,
+      "toolCalls": 3,
+      "promptChars": 1422,
+      "toolResultChars": 324,
+      "filesTouched": 0,
+      "filesExpected": 0,
+      "editPrecision": 1,
+      "linesChanged": 0,
+      "legacyModel": {
+        "aiCalls": 1,
+        "bytesRewritten": null,
+        "note": "covered by applySafeAiPatch rules after the model answers"
+      },
+      "stopReason": "finish",
+      "wallMs": 0
+    }
+  ]
+}
