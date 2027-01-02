@@ -1,0 +1,49 @@
+{
+  "capturedAt": "2026-12-18T21:15:00Z",
+  "version": "1.38.0",
+  "source": "v1.38.0 verified baseline before AI Provider Center upgrade",
+  "builtInCatalogCount": 17,
+  "awesomeFreeAiApisRepo": {
+    "providersCount": 89,
+    "modelsCount": 504,
+    "bestPicksCount": 9,
+    "endedCount": 26,
+    "changesCount": 259,
+    "tiers": {
+      "permanent": 32,
+      "renewable": 29,
+      "trial": 28
+    },
+    "openaiCompatible": {
+      "true": 84,
+      "false": 5
+    },
+    "cardRequired": {
+      "true": 7,
+      "false": 82
+    }
+  },
+  "locales": {
+    "count": 14,
+    "enKeys": 308,
+    "viKeys": 308
+  },
+  "testBaseline": {
+    "fullSuiteParallel": "1081/1087 (2 transient port contention passed 25/25 isolated, 4 skipped)",
+    "acceptance": "48/48",
+    "browserAgent": "20/25 (5 skipped)",
+    "releaseHygiene": "5/5"
+  },
+  "knownGapsBeforeUpgrade": [
+    "X-Personal-AI-Key sent unconditionally to every OpenAI-compatible host",
+    "Custom baseUrl lacks scheme/host/link-local/metadata validation",
+    "Encryption key file stored in same data/ directory as ciphertext without env/file separation option",
+    "CredentialVault lacks passphrase-encrypted backup/restore and multi-key metadata",
+    "Hardcoded 17-provider catalog with no seed data or validation pipeline",
+    "candidates() uses connection insertion order instead of EWMA latency/error and lacks TPM/RPD window or paid-tier consent",
+    "Fallback ladder uses diversity-first rather than same-family-first across eligible providers",
+    "council.pickRoles() only considers legacy deepseek/gemini keys",
+    "No standardized 7-state health model or 6-tier pricing model",
+    "No UI views for Marketplace, onboarding guides, key manager, routing modes, usage/cost breakdown, or attribution"
+  ]
+}

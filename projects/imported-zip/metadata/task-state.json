@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "taskId": null,
+  "jobId": "1a28b811-f610-40af-8244-fb7ddcd2f813",
+  "type": "improve",
+  "status": "paused",
+  "goal": "DIAGNOSE_AND_FIX\r\nUSER REQUEST: diagnose and fix the problem\r\n\r\nEVIDENCE REPORT:\r\n[BUDGET_TOKENS] Mission-level budget guard (replans=0, lastFp=none): AI token budget reached (internal token-enforcement count: 502271/500000; 0 reserved; not provider billing).",
+  "completedSteps": [],
+  "stepCheckpoints": [],
+  "pendingSteps": [],
+  "filesChanged": [],
+  "fileHashes": {},
+  "testEvidence": [],
+  "nextStep": "paused",
+  "error": "Interrupted by application restart. Open the project and continue the last action (Improve / Repair / Continue build).",
+  "attempts": 0,
+  "retryCount": 0,
+  "maxRetries": 3,
+  "retryAt": null,
+  "sourceHash": null,
+  "updatedAt": "2027-01-02T08:05:22.419Z"
+}

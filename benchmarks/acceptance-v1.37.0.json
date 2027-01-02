@@ -1,0 +1,53 @@
+{
+  "version": "1.37.0",
+  "generatedAt": "2026-12-18T08:51:01.724Z",
+  "executionMode": "deterministic_runtime_harness",
+  "liveAiVerified": false,
+  "note": "Exercises real Unified Runtime, ProjectModel v2, Chromium/Playwright, SQLite, Scope Guard, Budget Planner, Repair Planner, and Completion Gate with deterministic handlers. Does NOT prove live LLM generation quality.",
+  "summary": {
+    "total": 6,
+    "passed": 6,
+    "failed": 0,
+    "status": "PASS"
+  },
+  "scenarios": [
+    {
+      "id": "TEST_1_CREATE",
+      "status": "PASS",
+      "gate": "PASS",
+      "durationMs": 2090
+    },
+    {
+      "id": "TEST_2_IMPROVE",
+      "status": "PASS",
+      "incrementalRefresh": true,
+      "scopeMode": "impact",
+      "durationMs": 21
+    },
+    {
+      "id": "TEST_3_FEATURE_UPGRADE",
+      "status": "PASS",
+      "impactedRoutes": 6,
+      "durationMs": 1145
+    },
+    {
+      "id": "TEST_4_CROSS_LAYER_DEBUG",
+      "status": "PASS",
+      "strategy": "schema_or_route_alignment",
+      "durationMs": 395
+    },
+    {
+      "id": "TEST_5_COMPLEX_UPGRADE",
+      "status": "PASS",
+      "budgetBand": "large",
+      "durationMs": 189
+    },
+    {
+      "id": "TEST_6_PROVIDER_FAILURE",
+      "status": "PASS",
+      "planCount": 1,
+      "dbRowsPreserved": 2,
+      "durationMs": 8
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+services:
+  app-builder:
+    image: ghcr.io/cannoi/app-builder-pi-solohost:1.59.1
+    pull_policy: if_not_present
+    restart: unless-stopped
+    shm_size: "512m"
+    labels:
+      pi.ui.primary: "true"
+    ports:
+      - "127.0.0.1:31881:8080"
+    environment:
+      HOST_PORT: "31881"
+      PREVIEW_MODE: "auto"
+      ENGINEERING_TOOLKIT: "on"
+      PLAYWRIGHT_CHROMIUM_EXECUTABLE: "/usr/bin/chromium"
+      BUILDER_SANDBOX_MODE: "auto"
+      BUILDER_SANDBOX_WORKER_URL: "http://sandbox-egress:3128/worker"
+      BUILDER_SANDBOX_WORKER_TOKEN_FILE: "/app/workspace/sandbox-auth/worker-token"
+    volumes:
+      - builder_data:/app/data
+      - builder_sandbox_auth:/app/workspace/sandbox-auth:ro
+    depends_on:
+      sandbox-egress:
+        condition: service_healthy
+
+  sandbox-worker:
+    image: ghcr.io/cannoi/app-builder-pi-solohost:1.59.1
+    pull_policy: if_not_present
+    restart: unless-stopped
+    command: ["node", "src/runtime/sandbox-worker-server.js"]
+    user: "0:0"
+    read_only: true
+    tmpfs:
+      - "/tmp:rw,nosuid,size=1g,mode=1777"
+    shm_size: "256m"
+    mem_limit: 1536m
+    cpus: 1.0
+    pids_limit: 96
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, KILL, DAC_OVERRIDE, FOWNER]
+    environment:
+      PORT: "8091"
+      DATA_DIR: "/tmp/worker-data"
+      DISABLE_CHROMIUM_STARTUP_TEST: "true"
+      SANDBOX_WORKER_TOKEN_FILE: "/app/workspace/sandbox-auth/worker-token"
+      SANDBOX_WORKER_TOKEN_GID: "1000"
+      SANDBOX_WORKER_WORKSPACE: "/tmp/pi-solohost-sandbox-worker"
+      SANDBOX_WORKER_MAX_BODY_BYTES: "188743680"
+      SANDBOX_WORKER_CHROMIUM_AS_SANDBOX: "true"
+      BUILDER_SANDBOX_EXEC_UID: "10001"
+      BUILDER_SANDBOX_EXEC_GID: "10001"
+      PLAYWRIGHT_CHROMIUM_EXECUTABLE: "/usr/bin/chromium"
+      HTTP_PROXY: "http://sandbox-egress:3128"
+      HTTPS_PROXY: "http://sandbox-egress:3128"
+      http_proxy: "http://sandbox-egress:3128"
+      https_proxy: "http://sandbox-egress:3128"
+      NO_PROXY: "localhost,127.0.0.1,::1,sandbox-worker,sandbox-egress"
+      no_proxy: "localhost,127.0.0.1,::1,sandbox-worker,sandbox-egress"
+    volumes:
+      - builder_sandbox_auth:/app/workspace/sandbox-auth
+    networks:
+      - sandbox_internal
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8091/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 4s
+      start_period: 10s
+      retries: 5
+
+  sandbox-egress:
+    image: ghcr.io/cannoi/app-builder-pi-solohost:1.59.1
+    pull_policy: if_not_present
+    restart: unless-stopped
+    command: ["node", "src/runtime/sandbox-egress-proxy.js"]
+    read_only: true
+    tmpfs:
+      - "/tmp:rw,nosuid,size=16m,mode=1777"
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 32
+    cap_drop: [ALL]
+    environment:
+      PORT: "3128"
+      SANDBOX_WORKER_UPSTREAM_HOST: "sandbox-worker"
+      SANDBOX_WORKER_UPSTREAM_PORT: "8091"
+      DISABLE_CHROMIUM_STARTUP_TEST: "true"
+    depends_on:
+      sandbox-worker:
+        condition: service_healthy
+    networks:
+      - default
+      - sandbox_internal
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3128/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 4s
+      start_period: 5s
+      retries: 5
+
+volumes:
+  builder_data:
+  builder_sandbox_auth:
+
+networks:
+  sandbox_internal:
+    internal: true

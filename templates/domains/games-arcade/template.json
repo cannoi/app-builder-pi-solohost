@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "id": "domain-games-arcade",
+  "domain": "games-arcade",
+  "archetype": "canvas-game",
+  "version": "1.25.1",
+  "name": "2D Canvas Arcade Shooter",
+  "description": "Playable 2D canvas shooter with keyboard/touch controls, wave progression, and persistent SQLite high-score leaderboard.",
+  "category": "games-entertainment",
+  "kind": "source",
+  "tags": [
+    "game",
+    "games",
+    "2d",
+    "shooter",
+    "arcade",
+    "canvas",
+    "ban-sung",
+    "tro-choi",
+    "top-down",
+    "side-scroller"
+  ],
+  "features": [
+    "Playable 60fps HTML5 Canvas game loop",
+    "Keyboard (WASD/Arrows + Space) & mobile touch controls",
+    "Persistent SQLite high-score leaderboard",
+    "Multi-language UI (2 default + 9 Pi languages + RTL)"
+  ],
+  "frontend": {
+    "stack": "zero-build-html-css-esm",
+    "screens": [
+      "arena",
+      "leaderboard"
+    ]
+  },
+  "backend": {
+    "stack": "node-http-esm",
+    "port": 8080,
+    "host": "0.0.0.0"
+  },
+  "db": {
+    "engine": "node:sqlite",
+    "volume": "/data",
+    "migrations": "idempotent"
+  },
+  "api": [
+    "GET /health",
+    "GET /ready",
+    "GET /api/scores",
+    "POST /api/scores",
+    "DELETE /api/scores/:id"
+  ],
+  "responsive": true,
+  "solohost": true,
+  "completeSoloHostApp": true,
+  "instantiable": true,
+  "sourcePresent": true,
+  "qa": {
+    "backendScore": 100,
+    "persistenceRestart": true,
+    "designLintScore": 100
+  }
+}

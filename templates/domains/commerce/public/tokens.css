@@ -1,0 +1,51 @@
+/* Storefront Design Tokens — Boutique Retail & F&B */
+:root {
+  --preset-id: "storefront-botanical";
+  --bg: #f8f8f6;
+  --surface: #ffffff;
+  --surface-muted: #efefec;
+  --text: #161817;
+  --text-muted: #565d59;
+  --border: #e1e3df;
+  --primary: #1f3a32;
+  --primary-hover: #162a24;
+  --primary-contrast: #f9faf9;
+  --accent: #8c5a32;
+  --success: #166534;
+  --warning: #92400e;
+  --danger: #991b1b;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 44px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 2px rgba(22, 24, 23, 0.05);
+  --shadow-md: 0 8px 24px rgba(22, 24, 23, 0.08);
+  --font-display: "Fraunces", "Iowan Old Style", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Sans Arabic", sans-serif;
+}
+
+[data-theme="dark"],
+.dark {
+  --bg: #111413;
+  --surface: #181c1a;
+  --surface-muted: #222724;
+  --text: #f3f5f4;
+  --text-muted: #a4ada8;
+  --border: #2c332f;
+  --primary: #d8e5de;
+  --primary-hover: #eef4f1;
+  --primary-contrast: #121a16;
+  --accent: #c99768;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 12px 28px rgba(0, 0, 0, 0.4);
+}

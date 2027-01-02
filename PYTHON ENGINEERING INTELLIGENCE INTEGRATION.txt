@@ -1,0 +1,661 @@
+CRITICAL UPGRADE v1.53.0
+
+PYTHON ENGINEERING INTELLIGENCE INTEGRATION
+
+App Builder for Pi SoloHost
+
+1. MISSION
+
+Nâng cấp App Builder for Pi SoloHost bằng cách tích hợp Python làm Engineering Intelligence Engine.
+
+Baseline: phiên bản v1.52.0 đã hoàn thành fix và ổn định.
+
+Mục tiêu:
+
+1. Giúp Builder hiểu toàn bộ cấu trúc dự án.
+2. Xây dựng Project Map có độ chính xác cao.
+3. Phân tích dependency giữa các module.
+4. Truy vết luồng thực thi.
+5. Xác định chính xác file và chức năng liên quan đến yêu cầu.
+6. Giảm số lượng file AI phải đọc.
+7. Giảm token và AI API calls không cần thiết.
+8. Cung cấp bằng chứng cho Coordinator và Unified Agent.
+9. Hỗ trợ CREATE / IMPROVE / UPGRADE / FIX chính xác hơn.
+10. Tạo nền tảng cho các giai đoạn Python migration tiếp theo.
+
+Đây là nâng cấp Engineering Intelligence, không phải thay thế AI Agent.
+
+2. ARCHITECTURE RULES
+
+Giữ Node.js làm Main Controller.
+
+Giữ nguyên Unified Agent là execution engine duy nhất.
+
+Python chỉ đảm nhiệm:
+
+- Repository analysis.
+- Project mapping.
+- Dependency analysis.
+- Static code inspection.
+- Execution flow indexing.
+- Change impact analysis.
+- Evidence collection.
+
+Kiến trúc:
+
+Node.js Controller
+|
++-- Coordinator
+|
++-- Planner
+|
++-- Dispatcher
+|
++-- Unified Agent
+|
++-- Python Engineering Bridge
+|
++-- Project Scanner
++-- Project Mapper
++-- Dependency Analyzer
++-- Code Intelligence
++-- Flow Analyzer
++-- Impact Analyzer
++-- Evidence Engine
+
+Python không:
+
+- Tạo Agent riêng.
+- Tạo Planner riêng.
+- Tự sửa code.
+- Tự chạy Repair Loop.
+- Quản lý Task Context riêng.
+- Thay thế Tool Calling.
+- Thay thế JobQueue.
+- Điều khiển workflow độc lập.
+
+Mọi quyết định và thao tác chỉnh sửa vẫn do hệ thống Node.js hiện tại điều phối và Unified Agent thực hiện.
+
+3. PHASE P0 — PYTHON FOUNDATION
+
+Khảo sát Node.js repository và tạo Python Engineering module.
+
+Ưu tiên kiến trúc đơn giản.
+
+Chọn CLI/subprocess hoặc local service sau khi đánh giá:
+
+- Latency.
+- RAM.
+- Concurrency.
+- Reliability.
+- Deployment complexity.
+
+Không tạo microservice HTTP nếu CLI đáp ứng tốt hơn.
+
+Yêu cầu:
+
+- Python version tương thích.
+- Dependency pinning.
+- Structured JSON input/output.
+- Versioned contracts.
+- Request ID.
+- Timeout.
+- Cancellation.
+- Structured errors.
+- Logging.
+- Healthcheck.
+- Graceful shutdown.
+
+Tạo thư mục riêng phù hợp với repository, ví dụ:
+
+engineering/
+python/
+core/
+analyzers/
+graph/
+evidence/
+cache/
+schemas/
+tests/
+
+Đây là cấu trúc đề xuất, phải kiểm tra repository trước khi quyết định đường dẫn thực tế.
+
+Python failure phải được xử lý an toàn.
+
+Nếu Python không chạy được, Node.js phải báo trạng thái ENGINEERING_UNAVAILABLE và tiếp tục những workflow không bắt buộc phân tích nâng cao. Không giả lập kết quả Python.
+
+4. PHASE P1 — UNIVERSAL PROJECT SCANNER
+
+Xây dựng scanner hỗ trợ các dự án mà Builder thực tế đang tạo và nâng cấp.
+
+Phải nhận diện:
+
+- JavaScript.
+- TypeScript.
+- JSX.
+- TSX.
+- Python.
+- HTML.
+- CSS.
+- JSON.
+- YAML.
+- SQL.
+- Markdown.
+- Dockerfile.
+- Environment/configuration files.
+
+Phát hiện:
+
+- Project type.
+- Framework.
+- Package manager.
+- Entry points.
+- Frontend.
+- Backend.
+- API routes.
+- Services.
+- Database.
+- Models.
+- Components.
+- Tests.
+- Configurations.
+- Build scripts.
+- Runtime scripts.
+
+Không chỉ dựa vào tên file.
+
+Kết hợp:
+
+- File extension.
+- File content.
+- Imports.
+- Package manifests.
+- Framework signatures.
+- Directory structure.
+
+Không đọc toàn bộ nội dung file nếu chỉ cần metadata.
+
+Bỏ qua:
+
+- node_modules.
+- .git.
+- Build outputs.
+- Cache.
+- Generated files.
+- Binary assets.
+- Secrets.
+- Large irrelevant files.
+
+Có configurable exclusions.
+
+5. PHASE P2 — PROJECT MAP
+
+Xây dựng bản đồ dự án dạng machine-readable JSON.
+
+Thông tin tối thiểu:
+
+- Project metadata.
+- File inventory.
+- Module classification.
+- Entry points.
+- Routes.
+- Components.
+- Services.
+- Database entities.
+- Configurations.
+- Imports.
+- Exports.
+- Dependencies.
+- Tests.
+- Execution relationships.
+
+Mỗi node cần có:
+
+- Stable ID.
+- Relative path.
+- Node type.
+- Language.
+- Layer.
+- Source hash.
+- Analysis status.
+
+Mỗi edge cần có:
+
+- Source node.
+- Target node.
+- Relationship type.
+- Evidence.
+- Confidence.
+- Verification status.
+
+Không tạo quan hệ giả định rồi coi như đã xác minh.
+
+Phân biệt:
+
+- VERIFIED.
+- INFERRED.
+- UNVERIFIED.
+- UNKNOWN.
+
+Tạo Project Map có khả năng truy vấn, không chỉ tạo một tài liệu Markdown lớn.
+
+6. PHASE P3 — DEPENDENCY INTELLIGENCE
+
+Xây dựng Dependency Graph.
+
+Phát hiện:
+
+- Direct imports.
+- Indirect dependencies.
+- Export relationships.
+- Function callers.
+- API consumers.
+- Component relationships.
+- Service dependencies.
+- Database access.
+- Circular dependencies.
+- Potentially unused code.
+
+Hỗ trợ quan hệ xuyên tầng:
+
+UI → API → Route → Service → Database.
+
+Hỗ trợ nhiều ngôn ngữ.
+
+Sử dụng parser chuyên dụng khi cần.
+
+Không dùng regex làm phương pháp duy nhất để kết luận quan hệ code.
+
+Nếu không thể xác minh một dynamic import hoặc runtime relationship, phải ghi UNVERIFIED.
+
+7. PHASE P4 — EXECUTION FLOW INTELLIGENCE
+
+Xây dựng khả năng truy vết:
+
+- User interaction.
+- UI event handler.
+- API request.
+- Backend route.
+- Service function.
+- Database operation.
+- Response.
+- UI state update.
+
+Đầu ra phải thể hiện:
+
+- Entry point.
+- Execution chain.
+- Related files.
+- Function names.
+- Dependency edges.
+- Evidence locations.
+- Missing links.
+- Confidence.
+
+Hỗ trợ truy vết từ:
+
+- User requirement.
+- API endpoint.
+- Function name.
+- Error stack trace.
+- Database table.
+- Changed file.
+
+Không tuyên bố full execution trace nếu chỉ có static reference.
+
+8. PHASE P5 — INCREMENTAL ANALYSIS
+
+Không quét toàn bộ dự án sau mỗi thao tác.
+
+Triển khai:
+
+- Source hashing.
+- File change detection.
+- Dependency invalidation.
+- Incremental parsing.
+- Incremental graph updates.
+- Cache versioning.
+- Cache integrity.
+- Full scan fallback.
+
+Sau khi Unified Agent sửa code thành công:
+
+1. Nhận danh sách file thay đổi thực tế.
+2. Cập nhật hash.
+3. Xác định module liên quan.
+4. Cập nhật dependency graph.
+5. Đánh dấu dữ liệu chưa xác minh.
+6. Tính lại những phần bị ảnh hưởng.
+
+Không để Project Map cũ trở thành bằng chứng hiện tại.
+
+Phải so sánh kết quả incremental với full scan trên cùng trạng thái dự án.
+
+9. PHASE P6 — NODE.JS ENGINEERING BRIDGE
+
+Tích hợp Python vào Node.js hiện tại.
+
+Xây dựng API contract có version.
+
+Ví dụ các operation:
+
+- scan_project
+- get_project_map
+- query_dependencies
+- trace_execution_flow
+- find_symbol_callers
+- analyze_impact
+- inspect_changed_files
+- refresh_project_map
+- get_analysis_status
+
+Đầu vào phải có:
+
+- project root.
+- operation.
+- request ID.
+- relevant paths.
+- analysis options.
+
+Đầu ra phải có:
+
+- schema version.
+- request ID.
+- status.
+- result.
+- evidence.
+- warnings.
+- errors.
+- duration.
+
+Không trả dữ liệu tùy tiện.
+
+Không cho phép request truy cập đường dẫn ngoài workspace.
+
+Chống path traversal và symlink escape.
+
+Không cho phép Python thực thi shell command tùy ý từ input.
+
+10. PHASE P7 — COORDINATOR INTEGRATION
+
+Tích hợp Engineering Intelligence vào Coordinator hiện tại.
+
+Khi người dùng yêu cầu CREATE:
+
+- Phân tích template và project structure nếu đã tồn tại.
+- Xác định những module cần thiết.
+- Cung cấp context có liên quan.
+
+Khi IMPROVE:
+
+- Tìm module liên quan.
+- Tìm dependency.
+- Phân tích tác động.
+- Cung cấp các file liên quan cho Planner.
+
+Khi UPGRADE:
+
+- Scan project.
+- Xác định architecture.
+- Phân tích framework và dependency.
+- Xác định các điểm có nguy cơ regression.
+
+Khi FIX:
+
+- Liên kết stack trace với Project Map.
+- Truy vết luồng.
+- Xác định file liên quan.
+- Phân tích impact.
+- Cung cấp bằng chứng cho RCA.
+
+Không chạy full scan vô điều kiện cho mọi lượt.
+
+Ưu tiên query Project Map đã có và chỉ phân tích bổ sung khi thiếu hoặc stale.
+
+11. PHASE P8 — PLANNER AND AGENT CONTEXT
+
+Cung cấp kết quả phân tích cho Planner và Unified Agent thông qua contract hiện tại.
+
+Context phải ngắn gọn và có chọn lọc:
+
+- Relevant modules.
+- Relevant files.
+- Dependency chain.
+- Execution flow.
+- Impact.
+- Evidence.
+- Confidence.
+- Unknowns.
+- Suggested verification tests.
+
+Không gửi toàn bộ Project Map vào prompt.
+
+Không biến kết quả static analysis thành quyết định sửa code.
+
+Planner vẫn chịu trách nhiệm lập kế hoạch.
+
+Unified Agent vẫn chịu trách nhiệm thực hiện.
+
+12. PHASE P9 — PERFORMANCE AND CACHE
+
+Đo:
+
+- Full scan duration.
+- Incremental scan duration.
+- Cache hit rate.
+- Files parsed.
+- Files skipped.
+- Graph update duration.
+- Memory consumption.
+- CPU consumption.
+- Node/Python bridge latency.
+- AI input token reduction.
+- Repeated file reads reduction.
+
+Chỉ tuyên bố giảm token khi đo được số liệu trước và sau trên cùng bộ nhiệm vụ.
+
+Không đánh đổi độ chính xác để giảm token.
+
+13. SECURITY
+
+Python chỉ được đọc workspace theo quyền được cấp.
+
+Bắt buộc:
+
+- Path normalization.
+- Symlink protection.
+- Secret redaction.
+- File size limits.
+- Timeouts.
+- Resource limits.
+- No arbitrary command execution.
+- No external network by default.
+- Safe handling of untrusted source code.
+
+Không chạy code dự án trong quá trình static analysis.
+
+14. DOCKER AND SOLOHOST
+
+Python Engineering Core phải hoạt động trong môi trường Docker hiện có.
+
+Yêu cầu:
+
+- Không privileged.
+- Không Docker socket.
+- Non-root.
+- Port hiện tại không thay đổi.
+- Persistent storage phù hợp.
+- Resource limits.
+- Healthcheck.
+- Graceful shutdown.
+- Dependency installation tái lập được.
+
+Không thêm dependency nặng không cần thiết.
+
+Không yêu cầu container phải có toàn bộ compiler/toolchain nếu chỉ một số tác vụ cần chúng.
+
+Không làm mất khả năng tạo và preview React/Vite/Node/Python applications.
+
+15. COMPATIBILITY
+
+Bảo toàn:
+
+- Unified Agent.
+- Tool Calling.
+- Gemini.
+- DeepSeek.
+- AI Provider Hub.
+- Task Context.
+- Approval Gate.
+- JobQueue.
+- Existing templates.
+- Preview.
+- Browser QA.
+- SQLite.
+- ZIP export.
+- GitHub integration.
+- 14 locale.
+- SoloHost deployment.
+
+Không tự ý thay thế:
+
+- src/i18n/
+- src/ai/providers/
+- solohost/
+- providers/
+
+16. ACCEPTANCE TESTS
+
+Tạo bộ dự án thử nghiệm nhiều tầng:
+
+1. React UI → API → Service → SQLite.
+2. Vite frontend → Node backend.
+3. Python FastAPI → SQLite.
+4. TypeScript multi-module.
+5. Dynamic imports.
+6. Circular dependencies.
+7. Broken imports.
+8. Stale cache.
+9. File rename.
+10. Deleted module.
+11. Symlink escape attempt.
+12. Large repository.
+
+Kiểm tra:
+
+- Project Map đúng.
+- Dependency đúng.
+- Execution flow đúng.
+- Impact đúng.
+- Incremental analysis đúng.
+- Stale map được phát hiện.
+- Python failure được xử lý.
+- Không ảnh hưởng Unified Agent.
+- Không ảnh hưởng CREATE / IMPROVE / UPGRADE / FIX.
+
+Phân biệt:
+PASS / FAIL / BLOCKED / NOT_TESTED.
+
+Không dùng mock để báo PASS cho khả năng quét repository thực tế.
+
+17. PERFORMANCE ACCEPTANCE
+
+Đo trước và sau:
+
+- AI calls.
+- Input tokens.
+- Output tokens.
+- File reads.
+- Repeated reads.
+- Analysis latency.
+- Build success.
+- Regression count.
+- RAM.
+- CPU.
+
+Mục tiêu:
+
+- Giảm file reads không cần thiết.
+- Giảm token context trùng lặp.
+- Không giảm độ chính xác.
+- Không làm tăng đáng kể thời gian tạo app.
+- Không tăng tài nguyên bất hợp lý.
+
+Không đặt tỷ lệ cải thiện giả định khi chưa có benchmark.
+
+18. DELIVERABLES
+
+Bắt buộc tạo:
+
+1. PYTHON_ENGINEERING_ARCHITECTURE.md
+2. PROJECT_MAP_SCHEMA.md
+3. DEPENDENCY_GRAPH_SCHEMA.md
+4. NODE_PYTHON_CONTRACT.md
+5. SECURITY_REPORT.md
+6. PERFORMANCE_BENCHMARK.md
+7. INTEGRATION_TEST_REPORT.md
+8. PYTHON_MIGRATION_ROADMAP.md
+9. UPGRADE_REPORT_v1.53.0.md
+
+UPGRADE_REPORT phải ghi:
+
+- ĐÃ THỰC HIỆN.
+- ĐÃ CHẠY.
+- ĐỌC CODE.
+- CHƯA THỰC HIỆN.
+- NOT_TESTED.
+- BLOCKED.
+
+19. IMPLEMENTATION STRATEGY
+
+Không triển khai tất cả cùng lúc.
+
+Thứ tự:
+
+P0: Python Foundation + Node Bridge.
+
+P1: Universal Project Scanner.
+
+P2: Project Map.
+
+P3: Dependency Intelligence.
+
+P4: Execution Flow.
+
+P5: Incremental Analysis.
+
+P6: Coordinator Integration.
+
+P7: Planner / Unified Agent Context.
+
+P8: Performance Benchmark.
+
+Mỗi phase:
+
+- Viết test trước.
+- Implement.
+- Chạy test.
+- Kiểm tra regression.
+- Ghi evidence.
+- Chỉ tiếp tục nếu đạt.
+
+Nếu một phase thất bại, dừng và sửa nguyên nhân trước khi tiếp tục.
+
+20. FINAL DIRECTIVE
+
+Hãy biến Python thành Engineering Intelligence Engine thực sự của App Builder for Pi SoloHost.
+
+Ưu tiên:
+CORRECTNESS > EVIDENCE > STABILITY > APPLICATION QUALITY > PERFORMANCE.
+
+Không chuyển Unified Agent sang Python trong phiên bản này.
+
+Không loại bỏ Node.js.
+
+Không tạo pipeline thực thi thứ hai.
+
+Không tự sửa code bằng Python.
+
+Python phải cung cấp thông tin chính xác, có thể kiểm chứng và có ích cho AI Agent.
+
+Mục tiêu cuối cùng: AI Agent đọc ít hơn nhưng hiểu đúng hơn, sửa đúng module hơn và tạo ra ứng dụng chất lượng cao hơn.

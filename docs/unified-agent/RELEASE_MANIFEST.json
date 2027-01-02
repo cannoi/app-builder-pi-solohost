@@ -1,0 +1,44 @@
+{
+  "name": "app-builder-pi-solohost",
+  "version": "1.40.0-unified-agent",
+  "releaseZip": "public/downloads/app-builder-pi-solohost-unified-agent.zip",
+  "downloadUrl": "/downloads/app-builder-pi-solohost-unified-agent.zip",
+  "coreArchitecture": "native-tool-calling-single-loop",
+  "modifiedModules": [
+    "src/ai/agent-tools.js",
+    "src/agent/tools/project-intel-tools.js",
+    "src/agent/tool-catalog.js",
+    "src/agent/tool-schemas.js",
+    "src/agent/execute-bridge.js",
+    "src/agent/native-tool-loop.js",
+    "src/agent/agent-create.js",
+    "src/api/routes.js",
+    "src/diagnose/project.js",
+    "src/upgrade/engine.js",
+    "src/jobs/pipeline.js"
+  ],
+  "testsAdded": [
+    "tests/strict-tool-calling-core.test.js",
+    "tests/unified-agent-core-phase-b.test.js"
+  ],
+  "docsCreated": [
+    "docs/unified-agent/ARCHITECTURE_MAP.md",
+    "docs/unified-agent/UNIFIED_AGENT_DESIGN.md",
+    "docs/unified-agent/TOOL_CATALOG.md",
+    "docs/unified-agent/WEB_RESEARCH_DESIGN.md",
+    "docs/unified-agent/BROWSER_AUTOMATION_DESIGN.md",
+    "docs/unified-agent/PROJECT_CONTEXT_DESIGN.md",
+    "docs/unified-agent/UPGRADE_PLAN.md",
+    "docs/unified-agent/UPGRADE_REPORT.md",
+    "docs/unified-agent/REGRESSION_REPORT.md",
+    "docs/unified-agent/RELEASE_MANIFEST.json"
+  ],
+  "verificationSummary": {
+    "compileAndLint": "PASS",
+    "targetedSuites": "69/69 PASS",
+    "pipelineLocaleSubset": "13/13 PASS (1 SKIP)",
+    "localeParity": "14/14 PASS (436 base keys)",
+    "livePlaywrightDesktopMobile": "PASS",
+    "liveExternalAiProviders": "NOT_TESTED_IN_SANDBOX"
+  }
+}

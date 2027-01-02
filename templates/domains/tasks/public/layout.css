@@ -1,0 +1,27 @@
+/* Clean Workspace Layout — No Sidebar Admin Shell */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--font-sans); font-size: 15px; line-height: 1.55; }
+[hidden] { display: none !important; }
+
+.ws-header { position: sticky; top: 0; z-index: 30; background: var(--surface); border-bottom: 1px solid var(--border); }
+.ws-header-inner { max-width: 1120px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.ws-brand { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; flex-shrink: 0; }
+.ws-nav { display: flex; align-items: center; gap: 4px; padding: 4px; background: var(--surface-muted); border-radius: 9px; }
+.ws-tab { border: none; background: transparent; color: var(--text-muted); font: inherit; font-size: 0.86rem; font-weight: 500; padding: 6px 14px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.ws-tab.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); font-weight: 600; }
+
+.ws-main { max-width: 1120px; margin: 0 auto; padding: 28px 24px 64px; }
+.ws-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 24px; }
+.ws-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.ws-footer { border-top: 1px solid var(--border); background: var(--surface); }
+.ws-footer-inner { max-width: 1120px; margin: 0 auto; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--text-muted); font-size: 0.85rem; }
+
+.ws-modal-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(16, 19, 24, 0.45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.ws-modal { width: min(500px, 100%); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 24px; box-shadow: var(--shadow-md); }
+
+@media (max-width: 960px) { .ws-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 639px) {
+  .ws-header-inner { padding: 12px 16px; flex-wrap: wrap; gap: 10px; }
+  .ws-main { padding: 20px 16px 48px; }
+  .ws-grid { grid-template-columns: 1fr; }
+}

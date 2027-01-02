@@ -1,0 +1,627 @@
+{
+  "generatedAt": "2026-12-31T10:43:36.682Z",
+  "total": 100,
+  "byFile": {
+    "src/panel/service.js": 16,
+    "src/panel/brief.js": 1,
+    "src/panel/change-spec.js": 3,
+    "src/panel/intent.js": 11,
+    "src/scripts/ops.js": 14,
+    "src/projects/generator.js": 1,
+    "src/templates/first-run-quality.js": 3,
+    "src/jobs/pipeline.js": 35,
+    "src/jobs/acceptance.js": 3,
+    "src/agent/skills-loader.js": 1,
+    "src/testing/intent-test-generator.js": 4,
+    "src/ai/language.js": 5,
+    "src/agent/recipes/index.js": 3
+  },
+  "entries": [
+    {
+      "file": "src/panel/service.js",
+      "line": 182,
+      "kind": "nl-keyword-regex",
+      "snippet": "const CLARIFYING_INTRO_RE = /(?:d[uư][oớ]i\\s+[đd][aâ]y\\s+l[aà]\\s+(?:m[oộ]t\\s+s[oố]|c[aá]c)\\s+c[aâ]u\\s+h[oỏ]i|m[oộ]t\\s+s["
+    },
+    {
+      "file": "src/panel/service.js",
+      "line": 442,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (/^(?:đã\\s+kiểm\\s+tra|tôi\\s+(?:đã|sẽ)\\s+(?:kiểm\\s+tra|giữ\\s+nguyên|tạo\\s+(?:một\\s+)?kế\\s+hoạch|không\\s+thay\\s+đổi|bảo"
+    },
+    {
+      "file": "src/panel/service.js",
+      "line": 445,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (/\\b(?:giữ\\s+nguyên|keep\\s+untouched|leave\\s+unchanged)\\b/i.test(t) && !/\\b(?:thêm|sửa|cập\\s+nhật|tạo|viết|xây\\s+dựng"
+    },
+    {
+      "file": "src/panel/service.js",
+      "line": 580,
+      "kind": "nl-keyword-regex",
+      "snippet": "const PLAN_PROPOSAL_RE = /(?:\\b(?:propos(?:e|al|ed)|recommend(?:ation|ed)?|suggest(?:ion|ed)?|approach|option|plan|upgra"
+    },
+    {
+      "file": "src/panel/service.js",
+      "line": 584,
+      "kind": "nl-keyword-regex",
+      "snippet": "const IMPERATIVE_QUESTION_EDIT_RE = /^(?:can|could|will|would|please)\\s+(?:you\\s+)?(?:fix|change|add|implement|build|cre"
+    },
+    {
+      "file": "src/panel/service.js",
+      "line": 585,
+      "kind": "nl-keyword-regex",
+      "snippet": "const QUICK_FIX_RE = /(?:^|[\\s,.;:!?])(?:fix|bug|tweak|adjust|change|update|rename|add|insert|seed|image|images|photo|ph"
+    },
+    {
+      "file": "src/panel/service.js",
+      "line": 586,
+      "kind": "nl-keyword-regex",
+      "snippet": "const MULTI_STEP_RE = /(?:^|[\\s,.;:!?])(?:plan|rebuild|rewrite\\s+(?:everything|all)|multi[- ]?step|architecture|migrate|"
+    },
+    {
+      "file": "src/panel/service.js",
+      "line": 587,
+      "kind": "nl-keyword-regex",
+      "snippet": "const EXPLICIT_PLAN_INTENT_RE = /(?:^|[\\s,.;:!?])(?:lập\\s+kế\\s+hoạch|tạo\\s+kế\\s+hoạch|lên\\s+kế\\s+hoạch|cho(?:\\s+tôi)?(?:"
+    },
+    {
+      "file": "src/panel/service.js",
+      "line": 589,
+      "kind": "nl-keyword-regex",
+      "snippet": "const REPAIR_WORDS_RE = /\\b(?:diagnose|debug|fix|repair|bug|error|broken|fail|crash|stuck|blocked|prevent(?:ed|ing)?|can"
+    },
+    {
+      "file": "src/panel/service.js",
+      "line": 614,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (DIAGNOSIS_PREFIX_RE.test(s) && !EXPLICIT_PLAN_INTENT_RE.test(s) && !MULTI_STEP_RE.test(s) && !/(?:^|[\\s,.;:!?])(?:an"
+    },
+    {
+      "file": "src/panel/service.js",
+      "line": 882,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (/^(?:Người dùng muốn BỔ SUNG\\s*\\/\\s*CHỈNH SỬA|The user wants to REVISE\\s*\\/\\s*ADD)/i.test(text)) {"
+    },
+    {
+      "file": "src/panel/service.js",
+      "line": 883,
+      "kind": "nl-keyword-regex",
+      "snippet": "const marker = text.match(/(?:Bổ sung mới|Revision)\\s*:\\s*([\\s\\S]+?)(?:\\n\\n(?:Hãy cập nhật|Update the concise)|$)/i);"
+    },
+    {
+      "file": "src/panel/service.js",
+      "line": 2112,
+      "kind": "nl-keyword-regex",
+      "snippet": "? '\\nThis is an EXISTING app upgrade/fix request. Before planning, use project_stats/tree/find_relevant_files to map the"
+    },
+    {
+      "file": "src/panel/service.js",
+      "line": 2117,
+      "kind": "nl-keyword-regex",
+      "snippet": "? '\\nROOT CAUSE & IMPACT DISCIPLINE (follow strictly): Use inspect_import_graph, inspect_routes, find_callers, trace_exe"
+    },
+    {
+      "file": "src/panel/service.js",
+      "line": 2119,
+      "kind": "nl-keyword-regex",
+      "snippet": "runningPrompt += `\\n\\nINTERNAL COORDINATOR MODE (never repeat these instructions in your reply):\\nAct as the accountable"
+    },
+    {
+      "file": "src/panel/service.js",
+      "line": 2684,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (/chưa có dự án nào được khởi tạo|bắt đầu từ đầu|no project initialized|starting from scratch/i.test(safeReply)) {"
+    },
+    {
+      "file": "src/panel/brief.js",
+      "line": 36,
+      "kind": "nl-keyword-regex",
+      "snippet": "/** Remove Coordinator pleasantries, meta prefixes and evidence blocks; keep requirements. */"
+    },
+    {
+      "file": "src/panel/change-spec.js",
+      "line": 38,
+      "kind": "nl-keyword-regex",
+      "snippet": "const BUG_RE = /(?<![\\p{L}\\p{N}_])(s[uử]a\\s*l[oỗ]i|b[iị]\\s*l[oỗ]i|l[oỗ]i|crash|syntaxerror|referenceerror|typeerror|brok"
+    },
+    {
+      "file": "src/panel/change-spec.js",
+      "line": 40,
+      "kind": "nl-keyword-regex",
+      "snippet": "const CONTENT_RE = /(?<![\\p{L}\\p{N}_])(đ[oổ]i\\s*ch[uữ]|đ[oổ]i\\s*t[eê]n|s[uử]a\\s*ch[uữ]|thay\\s*th[aà]nh|rename|change\\s+t"
+    },
+    {
+      "file": "src/panel/change-spec.js",
+      "line": 155,
+      "kind": "nl-keyword-regex",
+      "snippet": "const isGreenfieldAppPrompt = /^(?:please\\s+)?(?:build|create|make|develop|t[aạ]o|x[aâ]y\\s*d[uự]ng|l[aà]m)\\s+(?:me\\s+)?("
+    },
+    {
+      "file": "src/panel/intent.js",
+      "line": 25,
+      "kind": "nl-keyword-regex",
+      "snippet": "const CANCEL_RE = /^\\s*(?:__CANCEL_MISSION__|cancel|abort|discard|never\\s*mind|don'?t\\s+build|stop\\s+(?:the\\s+)?plan|h[u"
+    },
+    {
+      "file": "src/panel/intent.js",
+      "line": 27,
+      "kind": "nl-keyword-regex",
+      "snippet": "const APPROVE_RE = /^\\s*(?:__START_MISSION__|approve(?:d)?|proceed|go\\s+ahead|confirm(?:ed)?|start\\s+(?:now|building|mis"
+    },
+    {
+      "file": "src/panel/intent.js",
+      "line": 34,
+      "kind": "nl-keyword-regex",
+      "snippet": "const IMPERATIVE_POLITE_EDIT_RE = /^(?:can|could|would|will|please|tolong|l[aà]m\\s+[oơ]n|b[aạ]n\\s+c[oó]\\s+th[eể]|gi[uú]p"
+    },
+    {
+      "file": "src/panel/intent.js",
+      "line": 38,
+      "kind": "nl-keyword-regex",
+      "snippet": "const EDIT_RE = /(?:^|[\\s,.;:!?])(?:edit|modify|change|update|adjust|tweak|rename|add|insert|append|remove|delete|drop|r"
+    },
+    {
+      "file": "src/panel/intent.js",
+      "line": 40,
+      "kind": "nl-keyword-regex",
+      "snippet": "const CREATE_RE = /(?:^|[\\s,.;:!?])(?:create|build|make|generate|new\\s+app|i\\s+want\\s+(?:an?\\s+)?app|app\\s+for|from\\s+sc"
+    },
+    {
+      "file": "src/panel/intent.js",
+      "line": 136,
+      "kind": "nl-keyword-regex",
+      "snippet": "const REVISION_EXPLICIT_RE = /(?:^|[\\s,.;:!?])(?:s[uử]a\\s+(?:l[aạ]i\\s+)?(?:k[eế]\\s+ho[aạ]ch|plan|b[uư][oớ]c)|c[aậ]p\\s+nh"
+    },
+    {
+      "file": "src/panel/intent.js",
+      "line": 159,
+      "kind": "isVi-branch",
+      "snippet": "const isVi = lc.includes('vietnam') || lc.startsWith('vi');"
+    },
+    {
+      "file": "src/panel/intent.js",
+      "line": 178,
+      "kind": "nl-keyword-regex",
+      "snippet": "{ re: /(?:m[aà]u\\s+t[ií]m|purple|violet|theme|giao\\s+di[eệ]n|dark\\s*mode|light\\s*mode|ch[eế]\\s+đ[oộ]\\s+(?:s[aá]ng|t[oố]i"
+    },
+    {
+      "file": "src/panel/intent.js",
+      "line": 181,
+      "kind": "nl-keyword-regex",
+      "snippet": "{ re: /(?:l[uư]u|th[eê]m|s[uử]a|x[oó]a|qu[aả]n\\s+l[yý]|t[iì]m\\s+ki[eế]m|l[oọ]c|save|create|crud|filter|search)/iu, vi: '"
+    },
+    {
+      "file": "src/panel/intent.js",
+      "line": 187,
+      "kind": "isVi-branch",
+      "snippet": "expectations.push(isVi ? cue.vi : isId ? cue.id : cue.en);"
+    },
+    {
+      "file": "src/panel/intent.js",
+      "line": 208,
+      "kind": "isVi-branch",
+      "snippet": "const understoodSummary = isVi"
+    },
+    {
+      "file": "src/scripts/ops.js",
+      "line": 22,
+      "kind": "nl-keyword-regex",
+      "snippet": "return /[?]|(làm sao|như thế nào|how (do|to|can|does)|what is|where (is|do)|why |token|hướng dẫn|cách (lấy|tạo|đăng|cài)"
+    },
+    {
+      "file": "src/scripts/ops.js",
+      "line": 23,
+      "kind": "nl-keyword-regex",
+      "snippet": "&& !/(?<![\\p{L}\\p{N}_])(build|sửa ngay|fix now|chạy ngay|publish now|xuất bản ngay)(?![\\p{L}\\p{N}_])/iu.test(m);"
+    },
+    {
+      "file": "src/scripts/ops.js",
+      "line": 41,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (/\\b(github|ghcr|solohost|docker|compose|publish|xuất bản|xuat ban|export|zip|database|sqlite|api|route|endpoint|auth"
+    },
+    {
+      "file": "src/scripts/ops.js",
+      "line": 43,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (/(?<![\\p{L}\\p{N}_])(đa\\s*ngôn\\s*ngữ|multi[-\\s]*lang(?:uage)?|i18n|language\\s*(?:switcher|selector|toggle|dropdown)|c"
+    },
+    {
+      "file": "src/scripts/ops.js",
+      "line": 76,
+      "kind": "nl-keyword-regex",
+      "snippet": "const wantsCode = /(?<![\\p{L}\\p{N}_])(sửa code|sua code|fix the code|rewrite|thay code|patch the app|sửa lỗi|sua loi|bọc"
+    },
+    {
+      "file": "src/scripts/ops.js",
+      "line": 122,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (extractGhcrImage(m) && /(solohost|cài đặt|cai dat|install kit|docker-compose|config_options|file cài|tạo file|tao fi"
+    },
+    {
+      "file": "src/scripts/ops.js",
+      "line": 123,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (/release blocked|latest saved verification|failed runtime test|tests failed\\. tap improve/i.test(m)) return 'run';"
+    },
+    {
+      "file": "src/scripts/ops.js",
+      "line": 125,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (/(?<![\\p{L}\\p{N}_])(đổi thành|thay thành|thấy thành|sửa thành|chỉnh thành|đặt tên|đổi màu|đổi chữ|ẩn nút|ẩn mục|hiện"
+    },
+    {
+      "file": "src/scripts/ops.js",
+      "line": 127,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (/(?<![\\p{L}\\p{N}_])(implement this|add this feature|modify this behavior|change the code|update the application|add "
+    },
+    {
+      "file": "src/scripts/ops.js",
+      "line": 129,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (/(?<![\\p{L}\\p{N}_])(tạo app mới|build a new app|create a new app)(?![\\p{L}\\p{N}_])/u.test(m)) return 'build';"
+    },
+    {
+      "file": "src/scripts/ops.js",
+      "line": 137,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (/(?<![\\p{L}\\p{N}_])(chỉnh sửa|sửa đổi|thay đổi|edit|change|modify|update|customize|customise)(?![\\p{L}\\p{N}_])/u.tes"
+    },
+    {
+      "file": "src/scripts/ops.js",
+      "line": 142,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (/(?<![\\p{L}\\p{N}_])(sửa lỗi|hãy sửa|fix (it|the)|crash|không chạy được|không hoạt động|bị lỗi|lỗi|sự cố|vấn đề|error"
+    },
+    {
+      "file": "src/scripts/ops.js",
+      "line": 143,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (/(?<![\\p{L}\\p{N}_])(security|bảo mật|quét bảo mật|security scan|fix security|sửa bảo mật|unsafe|vulnerability)(?![\\p"
+    },
+    {
+      "file": "src/scripts/ops.js",
+      "line": 144,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (/(?<![\\p{L}\\p{N}_])(build lại|viết code|scaffold|tạo app|build the app)(?![\\p{L}\\p{N}_])/u.test(m)) return 'build';"
+    },
+    {
+      "file": "src/projects/generator.js",
+      "line": 392,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (/thêm|add|tạo|create|ghi|đăng|ban|bán/i.test(f)) return f;"
+    },
+    {
+      "file": "src/templates/first-run-quality.js",
+      "line": 49,
+      "kind": "nl-keyword-regex",
+      "snippet": "'FAMILY EXPENSE / BUDGET APP: implement (1) persisted income/expense transactions with category, amount, date, note, (2)"
+    },
+    {
+      "file": "src/templates/first-run-quality.js",
+      "line": 75,
+      "kind": "nl-keyword-regex",
+      "snippet": "/** Prompt block injected into template customize / improve to prevent demo-level UI regression */"
+    },
+    {
+      "file": "src/templates/first-run-quality.js",
+      "line": 125,
+      "kind": "nl-keyword-regex",
+      "snippet": "? 'PHASE 2: Complete primary journey (create+list+status updates+cart/order/server totals+daily stats). Fix any UI/API p"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 81,
+      "kind": "nl-keyword-regex",
+      "snippet": "import { inspectUpgrade, diagnoseUpgradeRequest, applyUpgrade, runRuleUpgrade, beginUpgradeSession, resumeUpgrade, isUpg"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 82,
+      "kind": "nl-keyword-regex",
+      "snippet": "import { canResumeUpgradeSession, markUpgradeInterrupted } from '../upgrade/session.js';"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 121,
+      "kind": "nl-keyword-regex",
+      "snippet": "import { configureUpgradeEngineering } from '../upgrade/engine.js';"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 174,
+      "kind": "nl-keyword-regex",
+      "snippet": "const NON_SOLOHOST_REPAIR_RE = /^\\s*(?:DIAGNOSE_AND_FIX|SAFE REPAIR)\\b|(?:^|\\n)\\s*(?:UI QUALITY GUARD|PHASE\\s+\\d+:|Templ"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 184,
+      "kind": "nl-keyword-regex",
+      "snippet": "&& /(?<![\\p{L}\\p{N}_])(sửa|sua|fix|update|optimize|tối ưu)(?![\\p{L}\\p{N}_])/iu.test(text))"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 198,
+      "kind": "nl-keyword-regex",
+      "snippet": "/** Wrap an AI gateway so every call carries `signal` (job cancel/pause aborts the in-flight request). */"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 239,
+      "kind": "nl-keyword-regex",
+      "snippet": ".filter((f) => f && !/(^|\\/)(node_modules|\\.git|\\.builder-sandboxes|data)(\\/|$)/i.test(f))"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 694,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (/UPGRADE_TARGETED_VERIFY_FAILED/.test(String(err?.message || ''))) {"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 734,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (isUpgradePauseError(replanErr) || /UPGRADE_TARGETED_VERIFY_FAILED|UPGRADE_PATCH_ROLLBACK/.test(String(replanErr?.mes"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 1379,
+      "kind": "nl-keyword-regex",
+      "snippet": "const editStoppedByProvider = /model_error|MODEL_UNAVAILABLE|consecutive_failures|cancelled|rate[- ]?limit|quota|auth|AI"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 1513,
+      "kind": "nl-keyword-regex",
+      "snippet": "} catch { /* originality contract never crashes the build */ }"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 2951,
+      "kind": "nl-keyword-regex",
+      "snippet": "return { ok: true, attempts: 1, githubPublish: republish, rootCause: classified.title || 'GitHub Actions smoke test', ex"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 3175,
+      "kind": "nl-keyword-regex",
+      "snippet": "const installFromImage = Boolean(requestedImage && /(solohost|cài đặt|cai dat|install|docker-compose|config_options|file"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 3911,
+      "kind": "nl-keyword-regex",
+      "snippet": "|| job.payload.projectId // re-import into existing project = replace source for Upgrade/Publish, not Build"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 4595,
+      "kind": "nl-keyword-regex",
+      "snippet": "feedback: `${freshRules}\\n\\nRewrite public/index.html, existing CSS (${cssTargetsDesc}), and public/app.js specifically "
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 5089,
+      "kind": "nl-keyword-regex",
+      "snippet": "if (attemptNum > 1 || replanDepthNum > 0 || /404|Cannot\\s+(?:POST|GET|PUT|DELETE)|\\/api\\/|PREVIEW_FAILED|API_ROUNDTRIP_F"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 5100,
+      "kind": "nl-keyword-regex",
+      "snippet": ".filter(({ ln }) => /\\.(?:get|post|put|delete|patch)\\(|\\/api\\/|req\\.url|pathname\\s*===/i.test(ln))"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 5462,
+      "kind": "nl-keyword-regex",
+      "snippet": "|| /(?<![\\p{L}\\p{N}_])(fix|repair|patch|remove|hide|delete|disable|enable|change|update|modify|refactor|persist|persiste"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 5464,
+      "kind": "nl-keyword-regex",
+      "snippet": "(f) => !/(?:^|\\/)(?:blueprint\\.json|metadata\\/.*|\\.builder-template\\.json|README\\.md|CHANGELOG\\.md)$/i.test(String(f || "
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 6795,
+      "kind": "nl-keyword-regex",
+      "snippet": "return fp && /\\.(?:html|jsx?|tsx?|mjs|cjs|py|go)$/i.test(fp) && !/(?:^|\\/)(?:blueprint\\.json|metadata\\/|\\.builder-templa"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 7413,
+      "kind": "nl-keyword-regex",
+      "snippet": "/\\b(build|create|implement|add|update|rewrite|redesign|design|scaffold|define|connect|wire|complete|tạo|xây\\s*dựng|thêm|"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 7421,
+      "kind": "nl-keyword-regex",
+      "snippet": "const networkRequest = !isFeatureCodeTask && /(?<![\\p{L}\\p{N}_])(internet|offline|dns|proxy|gateway|browse|browsing|kết "
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 7450,
+      "kind": "nl-keyword-regex",
+      "snippet": "const isPackagingTask = !isFeatureCodeTask && /\\b(docker|solohost|readme|deploy|publish|container|package)\\b/i.test(feed"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 7684,
+      "kind": "nl-keyword-regex",
+      "snippet": "effectiveFeedback = `TASK FOCUS (advisory, workspace-level edit permission active): Prioritize [${opts.allowedPaths.join"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 7724,
+      "kind": "nl-keyword-regex",
+      "snippet": ".filter((f) => f && !/(^|\\/)(node_modules|\\.git|\\.builder-sandboxes|data)(\\/|$)/.test(f) && !/package-lock\\.json$|yarn\\."
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 7908,
+      "kind": "nl-keyword-regex",
+      "snippet": "uiFrozenForRepair ? '\\nUI FREEZE ACTIVE: Frontend/layout/interaction acceptance ALREADY PASSED. Do NOT edit public/index"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 7918,
+      "kind": "nl-keyword-regex",
+      "snippet": "const isDiagnosisOrRepairFeedback = /^(?:DIAGNOSE_AND_FIX|\\[MISSION TASK)/i.test(String(editFeedback || '').trim());"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 8104,
+      "kind": "nl-keyword-regex",
+      "snippet": "const editStoppedByProvider = /model_error|MODEL_UNAVAILABLE|consecutive_failures|cancelled|AI_LOCKED_MODEL|AI_QUOTA|AI_"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 8933,
+      "kind": "nl-keyword-regex",
+      "snippet": "problemNote = `UI FREEZE ACTIVE: Frontend/layout/interaction acceptance ALREADY PASSED. Do NOT modify public/index.html,"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 8934,
+      "kind": "nl-keyword-regex",
+      "snippet": "emit('repair', 'running', `UI acceptance passed (frontend/interaction/layout OK), freezing UI files while fixing backend"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 9131,
+      "kind": "nl-keyword-regex",
+      "snippet": "} catch { /* advisory must never break passing builds */ }"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 9949,
+      "kind": "nl-keyword-regex",
+      "snippet": "summary: ok ? `Builder outbound HTTPS works for ${httpsOk}/${targets.length} test hosts.` : (dnsOk ? 'Builder DNS works,"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 9950,
+      "kind": "nl-keyword-regex",
+      "snippet": "remediation: ok ? 'Environment network is available. Continue with app-specific proxy/gateway diagnosis.' : 'Do not rewr"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 9989,
+      "kind": "nl-keyword-regex",
+      "snippet": ".replace(/\\n?\\s*Continue build with choices:\\s*\\{[^}]*\\}\\s*/gi, '')"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 10088,
+      "kind": "isVi-branch",
+      "snippet": "const isVi = /(?:tạo|ứng dụng|app|giao diện|màn hình|lỗi|không|của bạn|mình|đang|sổ|cửa hàng)/i.test(String(originalIdea"
+    },
+    {
+      "file": "src/jobs/pipeline.js",
+      "line": 10089,
+      "kind": "isVi-branch",
+      "snippet": "const msg = isVi"
+    },
+    {
+      "file": "src/jobs/acceptance.js",
+      "line": 79,
+      "kind": "nl-keyword-regex",
+      "snippet": "const requestsNewBackend = /(?<![\\p{L}\\p{N}_])(endpoint|database|sqlite|table|crud|api\\s+route|schema|tạo\\s+bảng|cơ\\s+sở"
+    },
+    {
+      "file": "src/jobs/acceptance.js",
+      "line": 102,
+      "kind": "nl-keyword-regex",
+      "snippet": "&& /(?<![\\p{L}\\p{N}_])(form|input|save|submit|add|create|search|login|register|filter|edit|delete|nhập|lưu|gửi|thêm|tạo|"
+    },
+    {
+      "file": "src/jobs/acceptance.js",
+      "line": 103,
+      "kind": "nl-keyword-regex",
+      "snippet": "const isBugFix = /(?<![\\p{L}\\p{N}_])(fix|bug|broken|error|fail|crash|stuck|freeze|dead|not working|doesn't work|can't|ca"
+    },
+    {
+      "file": "src/agent/skills-loader.js",
+      "line": 31,
+      "kind": "unicode-script-detect",
+      "snippet": ".replace(/[đĐ]/g, 'd')"
+    },
+    {
+      "file": "src/testing/intent-test-generator.js",
+      "line": 31,
+      "kind": "nl-keyword-regex",
+      "snippet": "const EXPLICIT_HEAVY_INTENT_RE = /(?<![\\p{L}\\p{N}_])(crud|post\\s+api|create\\s+endpoint|new\\s+endpoint|schema|migration|m"
+    },
+    {
+      "file": "src/testing/intent-test-generator.js",
+      "line": 33,
+      "kind": "nl-keyword-regex",
+      "snippet": "const SIMPLE_DATA_OR_UI_INTENT_RE = /(?<![\\p{L}\\p{N}_])(thêm\\s+(?:các\\s+)?(?:kênh|món|bài|sản\\s+phẩm|mục|thẻ|từ|nhạc|phi"
+    },
+    {
+      "file": "src/testing/intent-test-generator.js",
+      "line": 173,
+      "kind": "nl-keyword-regex",
+      "snippet": "} catch { /* deleted or missing file on disk */ }"
+    },
+    {
+      "file": "src/testing/intent-test-generator.js",
+      "line": 440,
+      "kind": "nl-keyword-regex",
+      "snippet": "for (const m of content.matchAll(/(?:app\\.(get|post|put|delete|patch)\\(\\s*|['\"`])(\\/api\\/[A-Za-z0-9_/:.-]+)['\"`]/gi)) {"
+    },
+    {
+      "file": "src/ai/language.js",
+      "line": 98,
+      "kind": "unicode-script-detect",
+      "snippet": "['Japanese', /[\\u3040-\\u30ff\\u31f0-\\u31ff]/u],"
+    },
+    {
+      "file": "src/ai/language.js",
+      "line": 103,
+      "kind": "unicode-script-detect",
+      "snippet": "['Arabic', /[\\u0600-\\u06ff\\u0750-\\u077f\\u08a0-\\u08ff]/u],"
+    },
+    {
+      "file": "src/ai/language.js",
+      "line": 106,
+      "kind": "unicode-script-detect",
+      "snippet": "['Thai', /[\\u0e00-\\u0e7f]/u],"
+    },
+    {
+      "file": "src/ai/language.js",
+      "line": 107,
+      "kind": "unicode-script-detect",
+      "snippet": "['Hindi', /[\\u0900-\\u097f]/u],"
+    },
+    {
+      "file": "src/ai/language.js",
+      "line": 115,
+      "kind": "unicode-script-detect",
+      "snippet": "['Vietnamese', /[ăâđêôơưĂÂĐÊÔƠƯ\\u1ea0-\\u1ef9]/u],"
+    },
+    {
+      "file": "src/agent/recipes/index.js",
+      "line": 213,
+      "kind": "nl-keyword-regex",
+      "snippet": "match: /^(?:add|thêm|tạo|mới|create|new)$/i,"
+    },
+    {
+      "file": "src/agent/recipes/index.js",
+      "line": 221,
+      "kind": "nl-keyword-regex",
+      "snippet": "match: /^(?:delete|xóa|remove)$/i,"
+    },
+    {
+      "file": "src/agent/recipes/index.js",
+      "line": 225,
+      "kind": "nl-keyword-regex",
+      "snippet": "match: /^(?:cancel|hủy|close|đóng)$/i,"
+    }
+  ]
+}

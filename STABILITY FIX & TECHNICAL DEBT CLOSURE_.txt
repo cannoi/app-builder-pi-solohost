@@ -1,0 +1,561 @@
+APP BUILDER FOR PI SOLOHOST
+
+v1.52.0 — STABILITY FIX & TECHNICAL DEBT CLOSURE
+
+Fix Existing Issues First — Reserve Python-Dependent Work for Future Migration
+
+1. MISSION
+
+Nâng cấp App Builder for Pi SoloHost từ v1.51.12.
+
+Mục tiêu:
+
+1. Khắc phục các lỗi tồn đọng đã xác định.
+2. Hoàn thiện những chức năng đã có code nhưng chưa được kết nối vào runtime.
+3. Khôi phục độ tin cậy của toàn bộ test suite.
+4. Cải thiện độ ổn định của CREATE / IMPROVE / UPGRADE / FIX.
+5. Không làm giảm chất lượng tạo app.
+6. Không tạo regression.
+7. Phân loại và ghi nhận những vấn đề cần Python Engineering Core giải quyết trong giai đoạn migration tương lai.
+
+Đây là đợt sửa lỗi và ổn định Node.js hiện tại.
+
+KHÔNG triển khai chuyển đổi Python trong nhiệm vụ này.
+
+Không viết lại Builder. Không tạo pipeline mới. Không thay đổi Unified Agent.
+
+---
+
+2. ARCHITECTURE RULES
+
+Giữ nguyên:
+
+- Node.js Main Controller.
+- Unified Agent.
+- Existing Tool Calling.
+- AI Provider System.
+- Gemini và DeepSeek.
+- Task Context / UPTC.
+- Approval Gate.
+- JobQueue.
+- Existing Planner / Dispatcher.
+- Existing Preview.
+- Browser QA.
+- SQLite.
+- Templates.
+- Internationalization.
+- SoloHost integration.
+
+Không tạo:
+
+- Python Agent.
+- Python execution pipeline.
+- Repair pipeline song song.
+- Một hệ thống quản lý Task Context thứ hai.
+- Một hệ thống retry cạnh tranh.
+- Temporary compatibility layers không có kế hoạch loại bỏ.
+
+Không thay đổi kiến trúc chỉ để giải quyết một lỗi nhỏ.
+
+---
+
+3. PRIORITY A — FIX NOW
+
+Tất cả công việc dưới đây phải được xử lý trên kiến trúc hiện tại nếu có thể sửa an toàn.
+
+A1. Baseline và Test Suite
+
+Trước khi sửa:
+
+- Kiểm tra đúng repository, branch, commit và version.
+- Chạy npm ci.
+- Chạy toàn bộ test trên cây mã phát hành.
+- Ghi nhận số PASS / FAIL / SKIPPED.
+- So sánh với baseline v1.51.5.
+- Phân loại từng test fail.
+
+Phân biệt:
+
+- Lỗi implementation.
+- Test expectation lỗi thời.
+- Lỗi môi trường.
+- Lỗi đóng gói.
+- Lỗi không tái hiện được.
+
+Không tự ý cập nhật test để làm xanh một implementation sai.
+
+A2. Sửa các lỗi nhỏ đã xác nhận
+
+1. Khôi phục export "MAX_USER_RECOVERY_GRANTS" trong dispatcher.js nếu xác nhận đúng nguyên nhân.
+
+2. Giảm "SYSTEM_BUILD" xuống tối đa 6.000 ký tự nhưng giữ nguyên các quy tắc quan trọng.
+
+3. Đưa "MANDATORY USER LANGUAGE" lên đầu "buildCustomizePrompt".
+
+4. Kiểm tra và sửa các lỗi contract liên quan đến provider, timeout và error classification.
+
+5. Không đảo ngược các thay đổi đã được xác nhận đúng ở v1.51.12.
+
+A3. Project Diagnosis Runtime Integration
+
+Hoàn thiện những phần có thể kết nối an toàn trên Node.js hiện tại:
+
+- Tìm điểm gọi Coordinator.
+- Kết nối diagnosis report với Planner.
+- Kiểm tra "createDiagnosisReport".
+- Kiểm tra "validateDiagnosisReport".
+- Kiểm tra "hasSufficientDiagnosisEvidence".
+- Kiểm tra "analyze_impact".
+- Đảm bảo Planner nhận diagnosis report khi thực sự có.
+- Không cho task sửa lỗi thiếu bằng chứng tự nhận là đã xác minh.
+
+Nếu thiếu năng lực phân tích tĩnh cần Python hoặc parser mới, ghi lại để migration sau.
+
+Không xây lại toàn bộ Project Intelligence trong đợt này.
+
+A4. Mission Project Attachment
+
+Khắc phục lỗi:
+
+Tên dự án vẫn hiển thị New app sau khi project đã được tạo.
+
+Yêu cầu:
+
+- Trong "#pollJobUntilDone", phát hiện "project_id".
+- Gọi "#attachCreatedProject" ngay khi có project ID.
+- Đảm bảo idempotent.
+- Không attach trùng.
+- Sau khi job kết thúc chỉ xác nhận lại trạng thái.
+
+Viết test cho trường hợp job tạo project thành công nhưng mission vẫn đang chạy.
+
+A5. Mission Progress
+
+Hoàn thiện tiến trình theo Plan.
+
+Xây dựng hàm thuần "computeMissionProgress".
+
+Trả về:
+
+- total
+- done
+- pct
+- currentIndex
+- currentTitle
+- elapsedMs
+- silentMs
+
+Yêu cầu:
+
+- Tiến trình dựa trên bước mission thực tế.
+- Không trộn với trọng số giai đoạn job.
+- Hiển thị bước hiện tại.
+- Hiển thị thời gian thực hiện.
+- Sau 20 giây không có sự kiện, hiển thị trạng thái chờ AI.
+- Không tạo watcher trùng.
+- Kiểm tra aria-valuenow bằng Playwright.
+
+A6. Dispatcher và File Attachments
+
+Sửa lỗi:
+
+App mới có tài liệu đính kèm bị đẩy khỏi Dispatcher.
+
+Kiểm tra:
+
+- "files.length > 0"
+- "projectId" chưa tồn tại.
+- Mission approval.
+- File staging.
+- Attachment persistence.
+
+Đảm bảo tài liệu đính kèm vẫn được giữ khi tạo app mới.
+
+Không bỏ file hoặc bỏ qua attachment chỉ vì chưa có project ID.
+
+A7. Template Customization
+
+Sửa "TEMPLATE_SAMPLE_PENDING_CUSTOMIZATION".
+
+Không trả "WAITING_APPROVAL" khi thực tế chỉ đang chờ tùy biến mẫu.
+
+Phân biệt rõ:
+
+- Template sample.
+- Pending customization.
+- User approval required.
+- Build in progress.
+
+Không báo trạng thái gây hiểu nhầm.
+
+A8. Return Report Validation
+
+Sửa "validateReturnReport".
+
+Phân biệt:
+
+- Successful completion.
+- Provider failure.
+- Timeout.
+- Tool execution failure.
+- Invalid output.
+- Infrastructure failure.
+- Verification failure.
+
+Không biến lỗi hạ tầng thành lỗi schema.
+
+Không tự động replan sai nguyên nhân.
+
+Không báo Done khi tool chưa thực hiện thành công.
+
+A9. Duplicate Request Detection
+
+Xử lý yêu cầu lặp trong 30 phút.
+
+Dùng tín hiệu:
+
+- Request similarity.
+- Intent kind.
+- Target object.
+- Previous execution result.
+
+Khi phát hiện lặp:
+
+- Kiểm tra kết quả lần trước.
+- Không chạy lại nguyên xi nếu chưa có lý do.
+- Thay đổi chiến lược khi cần.
+- Chia nhỏ task nếu phù hợp.
+- Hỏi làm rõ khi thiếu thông tin.
+- Giải thích ngắn gọn bằng ngôn ngữ người dùng.
+
+Không tạo thêm Agent hoặc pipeline.
+
+A10. Chat History và Ephemeral Events
+
+Các trạng thái:
+
+- Last issue.
+- Currently running.
+- Temporary progress.
+- Temporary status.
+
+Phải sử dụng cơ chế ephemeral phù hợp.
+
+Không ghi những sự kiện giao diện tạm thời vào "chat.json".
+
+Không làm mất nội dung hội thoại thật của người dùng.
+
+A11. Localization
+
+Thay chuỗi cứng:
+
+- Open the test link...
+- NEXT: ...
+- Các thông báo hoàn thành.
+- Các thông báo thất bại.
+- Các thông báo chờ AI.
+
+Tạo khóa dịch đầy đủ trong 14 locale hiện có.
+
+Ưu tiên ngôn ngữ người dùng.
+
+Không fallback sang tiếng Anh nếu đã có bản dịch.
+
+A12. Execution Model Capability
+
+Dispatcher phải sử dụng năng lực của model thực thi, không chỉ model lập kế hoạch.
+
+Tích hợp "profileModelCapability" vào:
+
+- "buildTaskContractV3".
+- "buildHandoffPacketV2".
+
+Model yếu:
+
+- Task nhỏ.
+- Giới hạn file thay đổi.
+- Tool calls rõ ràng.
+- Context ngắn.
+- Verification thường xuyên.
+
+Model mạnh:
+
+- Cho phép task lớn hơn khi phù hợp.
+- Có thể gộp các task độc lập.
+- Không bỏ qua kiểm chứng.
+
+Không hardcode model mạnh/yếu chỉ dựa vào tên model nếu đã có capability profile.
+
+Viết test chứng minh Dispatcher thực sự chọn kích thước task theo model thực thi.
+
+A13. Deep Planning
+
+Khắc phục các vấn đề đã xác định:
+
+- Giới hạn thời gian nghiên cứu.
+- Giới hạn token.
+- Cache truy vấn.
+- Chạy song song truy vấn độc lập.
+- Phân biệt lượt nghiên cứu và lượt lập kế hoạch.
+- Không gọi AI lặp không cần thiết.
+- Giữ kết quả nghiên cứu trong Task Context.
+
+Đối với tìm kiếm hình ảnh và tải asset:
+
+- Chỉ thực hiện nếu có cơ chế an toàn phù hợp.
+- Chặn SSRF.
+- Giới hạn dung lượng.
+- Kiểm tra MIME.
+- Kiểm tra nguồn và giấy phép.
+- Không tự ý tải tài nguyên không rõ nguồn gốc.
+
+Nếu không thể hoàn thành an toàn, ghi rõ NOT_IMPLEMENTED.
+
+---
+
+4. PRIORITY B — DEFER TO PYTHON MIGRATION
+
+Không cố sửa triệt để các năng lực dưới đây bằng những đoạn code Node.js tạm thời.
+
+Chỉ sửa lỗi nhỏ để giữ hệ thống hiện tại hoạt động. Ghi nhận toàn bộ phần còn thiếu trong "PYTHON_MIGRATION_BACKLOG.md".
+
+B1. Full Project Intelligence
+
+Để lại cho Python:
+
+- Full repository mapping.
+- Multi-language AST analysis.
+- Deep dependency graph.
+- Semantic module relationships.
+- Cross-language execution graph.
+- Large-scale project indexing.
+
+B2. Incremental Analysis Engine
+
+Để lại cho Python:
+
+- Incremental repository scanning.
+- Advanced dependency invalidation.
+- Persistent analysis cache.
+- Efficient source hashing.
+- Large-project impact analysis.
+
+B3. Advanced Root Cause Intelligence
+
+Để lại cho Python:
+
+- Multi-layer root cause correlation.
+- Deep stack trace analysis.
+- Cross-module evidence correlation.
+- Advanced hypothesis ranking.
+- Evidence confidence scoring.
+- Complex execution path analysis.
+
+Không bịa root cause trong phiên bản hiện tại.
+
+Nếu chưa đủ bằng chứng, trả về trạng thái chưa xác định.
+
+B4. Advanced Change Impact Engine
+
+Để lại cho Python:
+
+- Semantic dependency impact.
+- Cross-module impact propagation.
+- Database schema impact.
+- API contract impact.
+- Regression test selection.
+- Risk scoring.
+
+B5. Advanced Quality Intelligence
+
+Để lại cho Python:
+
+- Multi-language static analysis orchestration.
+- Security intelligence.
+- Dead code analysis.
+- Advanced code quality scoring.
+- Test coverage impact analysis.
+- Regression risk prediction.
+
+B6. Large-Scale Project Benchmarking
+
+Để lại cho Python:
+
+- Large repository benchmark.
+- Incremental analysis benchmark.
+- Token reduction benchmark.
+- Analysis accuracy benchmark.
+- Cache efficiency benchmark.
+
+B7. Python Migration Contracts
+
+Chuẩn bị tài liệu cho từng module:
+
+- Current Node.js implementation.
+- Input/output schema.
+- Callers.
+- Dependencies.
+- Error handling.
+- Expected Python interface.
+- Migration risks.
+- Compatibility tests.
+
+Không tạo Python implementation trong đợt fix này.
+
+---
+
+5. STRICT TESTING POLICY
+
+Bắt buộc:
+
+1. Viết test thất bại trước.
+2. Sửa implementation.
+3. Chạy test mục tiêu.
+4. Chạy test liên quan.
+5. Chạy toàn bộ test suite.
+6. Kiểm tra workflow thực tế.
+
+Không:
+
+- Fake PASS.
+- Mock để thay thế kiểm thử thực tế.
+- Bỏ test chỉ để giảm số lỗi.
+- Xóa assertion không có lý do.
+- Cập nhật test expectation để che implementation regression.
+
+Các test lỗi thời phải có giải thích về hành vi mới và bằng chứng.
+
+Mỗi kết quả phải ghi:
+
+PASS / FAIL / BLOCKED / NOT_TESTED.
+
+---
+
+6. PROTECTED MODULES
+
+Không tự ý xóa hoặc viết lại:
+
+- "src/i18n/"
+- "src/ai/providers/"
+- "solohost/"
+- "providers/"
+
+Giữ:
+
+- 14 locale.
+- Gemini.
+- DeepSeek.
+- Existing provider behavior.
+- Task Context.
+- Unified Agent.
+- Existing templates.
+- Preview.
+- ZIP export.
+- GitHub integration.
+
+Không thay đổi chức năng ngoài phạm vi nếu không có lý do kỹ thuật bắt buộc.
+
+---
+
+7. VERSION AND RELEASE
+
+Target version: v1.52.0.
+
+Kiểm tra sự đồng nhất:
+
+- package.json.
+- Lockfile nếu có thay đổi version.
+- RELEASE_MANIFEST.json.
+- UI version.
+- Changelog.
+
+Chạy npm ci trên cây mã phát hành thực tế.
+
+Không sử dụng bản export thiếu file làm baseline duy nhất.
+
+Kiểm tra:
+
+- "templates/**/data/seed.json".
+- Dockerfile.
+- SoloHost manifest.
+- Static assets.
+- Locale files.
+- Required runtime files.
+
+Đóng gói ZIP sạch.
+
+Không đưa:
+
+- node_modules.
+- .git.
+- Cache.
+- Temporary logs.
+- Secret files.
+- Dữ liệu runtime không cần thiết.
+
+---
+
+8. REQUIRED DELIVERABLES
+
+Tạo:
+
+1. "FIX_REPORT_v1.52.0.md"
+2. "PYTHON_MIGRATION_BACKLOG.md"
+3. "REGRESSION_REPORT.md"
+4. "TEST_RESULTS.md"
+5. "CHANGED_FILES.md"
+6. "RELEASE_CHECKLIST.md"
+
+FIX_REPORT phải phân chia:
+
+- ĐÃ SỬA.
+- ĐÃ KIỂM THỬ.
+- ĐỌC CODE.
+- CHƯA SỬA.
+- ĐỂ LẠI CHO PYTHON.
+- BLOCKED.
+- NOT_TESTED.
+
+Trong PYTHON_MIGRATION_BACKLOG, ghi rõ:
+
+- Vấn đề hiện tại.
+- File/module liên quan.
+- Vì sao chưa nên fix triệt để bằng Node.js.
+- Năng lực Python cần xây dựng.
+- Contract dự kiến.
+- Acceptance criteria tương lai.
+
+---
+
+9. FINAL ACCEPTANCE
+
+Chỉ hoàn thành khi:
+
+- Các lỗi tồn đọng thuộc Priority A được xử lý hoặc có lý do BLOCKED.
+- Test suite được chạy trên cây mã phát hành.
+- Không có regression chưa giải thích.
+- CREATE / IMPROVE / UPGRADE / FIX không bị suy giảm.
+- Gemini và DeepSeek hoạt động.
+- Task Context được bảo toàn.
+- UI và localization hoạt động.
+- Docker/SoloHost không bị phá vỡ.
+- ZIP release đầy đủ file.
+- Python migration backlog được bàn giao.
+
+Không tuyên bố mọi vấn đề đã giải quyết nếu còn phần thuộc Priority B.
+
+10. EXECUTION DIRECTIVE
+
+Bắt đầu bằng baseline audit.
+
+Sau đó triển khai Priority A theo thứ tự ảnh hưởng và mức độ rủi ro.
+
+Priority B chỉ lập hồ sơ kỹ thuật, không triển khai.
+
+Không chuyển sang Python trong phiên nâng cấp này.
+
+Ưu tiên tuyệt đối:
+
+STABILITY > CORRECTNESS > APPLICATION QUALITY > PERFORMANCE > CODE REFACTORING.
+
+Mục tiêu cuối cùng là tạo ra bản App Builder v1.52.0 ổn định hơn, sửa đúng lỗi, giữ nguyên năng lực hiện tại và có lộ trình Python rõ ràng cho giai đoạn tiếp theo.

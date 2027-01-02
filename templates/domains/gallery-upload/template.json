@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "id": "domain-gallery-upload",
+  "domain": "gallery-upload",
+  "version": "1.59.1",
+  "name": "Photo Gallery & Upload",
+  "description": "Upload, validate, browse, and manage images with strict MIME/magic-byte verification and SQLite persistence across restarts.",
+  "category": "media-gallery",
+  "kind": "source",
+  "tags": [
+    "gallery",
+    "photo",
+    "upload",
+    "image",
+    "media",
+    "multipart",
+    "thu-vien-anh",
+    "tai-anh"
+  ],
+  "features": [
+    "Multipart image upload (PNG, JPEG, GIF, WebP) with magic-byte validation",
+    "Structured INVALID_MIME rejection without hanging connections",
+    "Persistent SQLite metadata & disk storage across restarts",
+    "Safe static upload serving with X-Content-Type-Options: nosniff",
+    "Responsive gallery UI with safe error handling"
+  ],
+  "designSystem": {
+    "preset": "gallery-clean",
+    "wcagAA": true,
+    "responsiveBreakpoints": [1024, 640, 390],
+    "rtlSupported": true
+  },
+  "frontend": {
+    "stack": "zero-build-html-css-esm",
+    "screens": ["gallery", "upload"]
+  },
+  "backend": {
+    "stack": "node-http-esm",
+    "port": 8080,
+    "host": "0.0.0.0"
+  },
+  "db": {
+    "engine": "node:sqlite",
+    "volume": "/data",
+    "migrations": "idempotent"
+  },
+  "api": [
+    "GET /health",
+    "GET /ready",
+    "GET /api/photos",
+    "POST /api/photos",
+    "DELETE /api/photos/:id",
+    "GET /uploads/:filename"
+  ],
+  "security": {
+    "nonRoot": true,
+    "loopbackHostPort": true,
+    "validation": true,
+    "magicByteValidation": true,
+    "nosniff": true
+  },
+  "responsive": true,
+  "solohost": true,
+  "completeSoloHostApp": true,
+  "instantiable": true,
+  "sourcePresent": true,
+  "qa": {
+    "backendScore": 100,
+    "persistenceRestart": true,
+    "visualScore": null,
+    "visualStatus": "NOT_TESTED",
+    "designLintScore": 100,
+    "verifiedAt": "2027-01-01T17:36:00.000Z",
+    "evidence": [
+      "contract.test.js:PASS:upload+invalid_mime+spoof+restart+delete",
+      "security-scan:PASS:0_critical_0_findings"
+    ]
+  },
+  "archetype": "media-gallery"
+}

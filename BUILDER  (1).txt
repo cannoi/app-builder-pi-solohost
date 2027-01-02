@@ -1,0 +1,80 @@
+Bạn là kiến trúc sư hệ thống Node.js ESM / Web UI cho app Builder (SoloHost). Hãy kiểm tra lại toàn bộ nâng cấp từ v1.53.x -> v1.54.1, hoàn thiện các phần còn thiếu, và bổ sung đầy đủ danh sách Provider hỗ trợ miễn phí kèm cách gọi tối ưu.
+
+TỔNG QUAN NỀN TẢNG & SSOT HIỆN TẠI (PHẢI GIỮ ĐÚNG, KHÔNG TẠO HỆ THỐNG SONG SONG):
+- Nền tảng: Node.js ESM + Web UI (KHÔNG phải Electron; giữ `CredentialVault` mã hóa `0o600`, không trả plaintext key về UI).
+- Routing SSOT: `src/ai/hub/routing/index.js` (`routeCandidates()`), `free-pool.js`, `auto-paid.js` (`classifyCooldown`). `openrouter-free.js` chỉ là shim `@deprecated`.
+- UI Connect SSOT: `PafProviderSchema` (`src/shared/ai/providerDefinitions.js`) + `openSchemaConnectModal` (`public/provider-center.js`) + `GUIDE_TO_SCHEMA` map chuẩn hóa.
+- Stream/Artifact SSOT: `AbortController` theo `turnId`, `seq` monotonic, `PafArtifactStream` (`streaming | diff_ready | error`, chặn apply nếu thiếu thẻ đóng).
+
+GIAI ĐOẠN 1 — KIỂM TOÁN LẠI TOÀN BỘ & ĐÓNG HẠNG MỤC CÒN THIẾU:
+1. Kiểm tra chéo không còn 2 hệ thống song song:
+   - Không còn caller ngoài test gọi trực tiếp `openrouter-free.js` hoặc logic cooldown cũ.
+   - `hub.js` chỉ đi qua `routeCandidates()` + `classifyCooldown`; `openrouter-free` và `auto-paid` dùng chung 1 `rateTracker` / `cooldownUntil`.
+   - Kiểm tra `provider-center.js`: mọi nút Connect / "I got the key" / thêm custom model / sửa `contextWindow` & `maxOutputTokens` đều đi qua `PafProviderSchema` + `openSchemaConnectModal`.
+2. Hoàn thiện các phần còn hở:
+   - Rà soát `GUIDE_TO_SCHEMA` để không sót alias của các provider phổ biến.
+   - Đảm bảo `CredentialVault` không log `apiKey` trong mọi nhánh lỗi (`testConnection`, `/discover`, `probe`, `failover`), payload API trả về UI luôn qua `assertNoPlaintextSecrets`.
+   - Kiểm tra lại `PafArtifactStream`: test cắt chunk ngẫu nhiên 1–7 byte và thiếu thẻ đóng `<builder-write>` -> card chuyển `error`, không apply ghi đè file.
+
+GIAI ĐOẠN 2 — BỔ SUNG ĐẦY ĐỦ DANH SÁCH PROVIDER MIỄN PHÍ (CẬP NHẬT 12/2026) VÀO `providerDefinitions.js` & `routing/free-pool.js`:
+Bổ sung/chuẩn hóa các provider có free tier thực sự (kèm metadata `freeTier`, `rateLimitHint`, `dataTrainingWarning`, `defaultBaseUrl`, `discoveryEndpoint`):
+
+1. **OpenRouter** (`openrouter`) — OpenAI-compatible: `https://openrouter.ai/api/v1`
+   - Free: các model đuôi `:free` / `pricing=0` VÀ hỗ trợ router đặc biệt `openrouter/free`.
+   - Giới hạn thực tế: ~20 RPM, 50 RPD (tăng lên 1.000 RPD nếu từng nạp $10).
+   - Lưu ý: hỗ trợ `models: [...]` fallback chain; cảnh báo dữ liệu tùy provider phía sau.
+
+2. **Google AI Studio / Gemini API** (`gemini`) — Native / OpenAI-compatible:
+   - Free: nhóm Flash / Flash-Lite / Gemma (tùy danh sách AI Studio hiện hành). Không cần thẻ.
+   - Context rất lớn (phù hợp đọc codebase).
+   - Lưu ý cảnh báo UI: nội dung free tier (ngoài EEA/UK/CH) có thể được dùng cải thiện sản phẩm.
+
+3. **Groq** (`groq`) — OpenAI-compatible: `https://api.groq.com/openai/v1`
+   - Free: open-weight tốc độ rất cao (vd `gpt-oss-120b`, `gpt-oss-20b`, `qwen`...).
+   - Giới hạn: ~10–30 RPM, 100–1.000 RPD tùy model, **~8K TPM / 200K TPD** (rất nhanh chạm trần token ngày nếu gửi prompt quá dài). Không huấn luyện trên dữ liệu.
+
+4. **Cloudflare Workers AI** (`cloudflare-workers-ai`) — OpenAI-compatible endpoint theo `accountId`:
+   - Free: `10.000 Neurons/ngày` (reset 00:00 UTC). Cần thêm field `accountId` + `apiToken` (secret) trong schema.
+
+5. **NVIDIA NIM** (`nvidia-nim`) — OpenAI-compatible: `https://integrate.api.nvidia.com/v1`
+   - Free: NVIDIA Developer account (`build.nvidia.com`) cho prototyping/dev (không production). Cảnh báo điều khoản trial có thể dùng dữ liệu cải thiện sản phẩm.
+
+6. **Cohere** (`cohere`) — Trial key:
+   - Free: ~20 RPM, tối đa **1.000 calls/tháng** (chỉ evaluation/non-commercial). Hợp làm fallback phụ hoặc embedding/rerank.
+
+7. **Cerebras** (`cerebras`) — OpenAI-compatible: `https://api.cerebras.ai/v1`
+   - Đánh dấu rõ `tierType: "trial"` (credit dùng thử hết hạn, không phải free vĩnh viễn) để không xếp mặc định vào permanent free pool.
+
+8. **SambaNova Cloud** (`sambanova`) — OpenAI-compatible: `https://api.sambanova.ai/v1`
+   - Đánh dấu `freeTier: "limited/conditional"` (cần verify plan/key; tránh spam retry nếu trả `402`).
+
+9. **Local LLM (Ollama / LM Studio)** (`ollama`, `lmstudio`):
+   - `http://127.0.0.1:11434/v1` và `http://127.0.0.1:1234/v1`.
+   - Không giới hạn rate limit, giữ code tại máy; auto-discover model đang tải.
+
+*LƯU Ý QUAN TRỌNG — KHÔNG đưa vào default free pool:*
+- **GitHub Models** (đã ngừng từ 30/07/2026).
+- **Mistral Free mode** (không còn mở API miễn phí, trả `402`).
+- **Together AI / DeepSeek / Hugging Face free account** (không có free API inference vĩnh viễn, cần nạp tiền/credit).
+
+GIAI ĐOẠN 3 — CHIẾN LƯỢC GỌI TỐI ƯU TRONG `routing/free-pool.js` & `auto-paid.js`:
+1. **Phân luồng theo đặc tính tác vụ:**
+   - Prompt ngắn / sửa lặp lại / cần phản hồi tức thì -> ưu tiên **Groq** (kiểm tra trước `estimatedInputTokens <= 6000` để tránh đụng trần TPM).
+   - Prompt dài / phân tích nhiều file / cần context lớn -> ưu tiên **Gemini Flash free** hoặc **OpenRouter `:free` (context >= 32K–128K)**.
+   - Cần dự phòng đa dạng qua 1 key -> **OpenRouter `openrouter/free`** (hoặc mảng fallback `:free`).
+   - Dữ liệu nhạy cảm / mất mạng / chạm trần toàn bộ cloud free -> **Ollama / LM Studio local**.
+2. **Bảo vệ hạn ngạch & Failover thông minh:**
+   - Tự bỏ qua provider đang bị cooldown; phân biệt rõ:
+     * `429 / 502 / 503 / 504 / 404 / timeout` -> cooldown ngắn (`cooldownUntil`, 2–5 phút).
+     * `401 / 403 / 402` -> cooldown dài / đánh dấu `auth_or_billing_error` (không spam retry).
+   - Gắn cờ cảnh báo quyền riêng tư (`trainsOnPrompts: true`) vào `last-route-selection` và tooltip ở UI để người dùng biết khi nào prompt đang đi qua tier có huấn luyện dữ liệu.
+   - Đọc/lưu hạn ngạch đơn giản từ response headers (`x-ratelimit-remaining-*`, `retry-after`) nếu provider trả về để tự nhảy sang provider khác *trước khi* bị lỗi `429`.
+
+GIAI ĐOẠN 4 — KIỂM THỬ & BÀN GIAO:
+1. Viết/bổ sung unit test cho:
+   - Danh sách `providerDefinitions.js` mới (đủ field cho Cloudflare `accountId`, phân biệt `permanent_free` vs `trial`).
+   - Loại bỏ GitHub Models / Mistral khỏi `free_pool` mặc định.
+   - Định tuyến thông minh `free_pool`: prompt dài -> không đẩy vào Groq nếu vượt ngưỡng TPM; `429` + header `retry-after` -> tính đúng `cooldownUntil`; `402` -> đánh dấu `auth_or_billing_error`.
+   - Test tĩnh SSOT + cắt chunk 1–7 byte của `PafArtifactStream`.
+2. Chạy toàn bộ test suite (phải giữ >= 25/25 PASS + test mới) và `node --check`.
+3. Xuất báo cáo bàn giao ngắn gọn: bảng file đã thêm/sửa, danh sách provider free đã kích hoạt, cảnh báo privacy/quota, và 3 bước test nhanh trên UI/API.

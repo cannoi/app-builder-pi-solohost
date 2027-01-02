@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tải App Builder for Pi SoloHost v1.58.8</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #0e1116;
+      color: #e8eef6;
+      font-family: system-ui, -apple-system, sans-serif;
+      padding: 24px;
+    }
+    .card {
+      max-width: 680px;
+      width: 100%;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
+    }
+    h1 { margin: 0 0 8px; font-size: 1.35rem; }
+    p { margin: 0 0 16px; color: #9fb0c3; line-height: 1.5; }
+    .meta {
+      background: #0d1117;
+      border: 1px solid #21262d;
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 0.88rem;
+      line-height: 1.6;
+      word-break: break-all;
+      margin-bottom: 18px;
+    }
+    .btn {
+      display: inline-block;
+      background: #2563eb;
+      color: #fff;
+      text-decoration: none;
+      font-weight: 600;
+      padding: 12px 18px;
+      border-radius: 10px;
+      margin-right: 8px;
+      margin-bottom: 8px;
+    }
+    .btn.alt {
+      background: #21262d;
+      border: 1px solid #30363d;
+    }
+    .note { font-size: 0.82rem; color: #8b949e; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>App Builder for Pi SoloHost v1.58.8</h1>
+    <p>Phiên bản hợp nhất mới nhất từ repo <strong><code>8007df2</code></strong> + nâng cấp <strong>Self-Diagnosing &amp; Self-Healing (S0–S7)</strong>: bảo vệ ngân sách token/cancel/rollback nguyên tử, failover &amp; quota guard cho AI Hub, correlation ID &amp; model drift, phân loại 7 nguồn lỗi <strong>E2</strong> (<code>fault.js</code>), chống job treo &amp; stale generation overwrite, ghi nguyên tử + chống khóa Windows, tự phục hồi có budget, kiểm tra sẵn sàng sâu <code>/ready</code> và thẻ lỗi tối giản 14 ngôn ngữ.</p>
+    <div class="meta">
+      <div><strong>Tên file:</strong> app-builder-pi-solohost-v1_58_8.zip</div>
+      <div><strong>Phiên bản:</strong> 1.58.8 (Unified 8007df2 + Self-Diagnosing &amp; Self-Healing Edition)</div>
+      <div><strong>Số file đóng gói:</strong> <span id="pkgCount">—</span> file (<span id="pkgSize">—</span>)</div>
+      <div><strong>SHA-256:</strong> <code id="pkgSha">Đang tải từ manifest...</code></div>
+      <div><strong>Trạng thái kiểm chứng:</strong> 56/56 test lõi PASS · i18n 8/8 PASS (14/14 parity) · sim OS sandbox BẬT 12/12 PASS · sim <code>ENGINEERING_OS_SANDBOX=0</code> 12/12 PASS · Architecture Guard PASS · <em>Chưa kiểm thử chạy thật trên Windows PowerShell &amp; Docker daemon</em></div>
+    </div>
+    <a class="btn" href="/downloads/app-builder-pi-solohost-v1_58_8.zip" download="app-builder-pi-solohost-v1_58_8.zip">⬇ Tải ZIP v1.58.8</a>
+    <a class="btn alt" href="/downloads/app-builder-pi-solohost-v1_58_8.zip.sha256">SHA-256</a>
+    <a class="btn alt" href="/downloads/app-builder-pi-solohost-v1_58_8.zip.manifest.json">Xem Manifest</a>
+    <a class="btn alt" href="/">← Quay lại app</a>
+    <p class="note">Trong gốc ZIP có: <code>UPGRADE_REPORT_v1.58.8.md</code>, <code>UPGRADE_MANIFEST.sha256</code>, <code>RELEASE_MANIFEST.json</code> cùng đầy đủ mã nguồn sạch LF và bảo vệ 14 ngôn ngữ.</p>
+  </main>
+  <script>
+    fetch('/downloads/app-builder-pi-solohost-v1_58_8.zip.manifest.json', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((m) => {
+        if (!m) return;
+        const countEl = document.getElementById('pkgCount');
+        const sizeEl = document.getElementById('pkgSize');
+        const shaEl = document.getElementById('pkgSha');
+        if (countEl && m.fileCount) countEl.textContent = Number(m.fileCount).toLocaleString('en-US');
+        if (sizeEl && m.sizeBytes) {
+          const mb = (m.sizeBytes / (1024 * 1024)).toFixed(2);
+          sizeEl.textContent = mb + ' MB / ' + Number(m.sizeBytes).toLocaleString('en-US') + ' bytes';
+        }
+        if (shaEl && m.sha256) shaEl.textContent = m.sha256;
+      })
+      .catch(() => {});
+  </script>
+</body>
+</html>

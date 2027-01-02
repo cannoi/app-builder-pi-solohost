@@ -1,0 +1,12 @@
+# Windows native-app companion services. The app itself runs on Windows; only the
+# isolated worker and its egress relay run in Docker Desktop.
+services:
+  sandbox-worker:
+    volumes:
+      - "${BUILDER_SANDBOX_AUTH_DIR:-./.sandbox-auth}:/app/workspace/sandbox-auth"
+    environment:
+      SANDBOX_WORKER_HOST_MOUNT: "true"
+
+  sandbox-egress:
+    ports:
+      - "127.0.0.1:${BUILDER_SANDBOX_EGRESS_PORT:-3128}:3128"

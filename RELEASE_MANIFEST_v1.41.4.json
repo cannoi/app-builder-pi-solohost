@@ -1,0 +1,9 @@
+{
+  "name": "pi-app-factory",
+  "version": "1.41.4",
+  "sha256": "839d2c6ebcfd02ad49663b61dd06c2ee3bee561fd0592a10eae92df7cd51ceb2",
+  "bytes": 4120701,
+  "generatedAt": "2026-12-21T02:01:03Z",
+  "tests": "tests/v1414-upgrade-guards.test.js 8/8 PASS",
+  "continuationPrompt": "CONTINUATION_PROMPT.md"
+}

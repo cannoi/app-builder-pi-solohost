@@ -1,0 +1,192 @@
+{
+  "schemaVersion": 1,
+  "manifestVersion": "1.0.0",
+  "app": "app-builder-pi-solohost",
+  "description": "Versioned architecture protection manifest preventing silent deletion, catalog collapse, locale drift, or incomplete release packaging.",
+  "thresholds": {
+    "minProviders": 80,
+    "minSeedModels": 200,
+    "minBestPicks": 5,
+    "minEndedProviders": 10,
+    "localeCount": 14,
+    "minTemplates": 100
+  },
+  "components": [
+    {
+      "id": "provider-hub-seed-data",
+      "tier": "P0",
+      "paths": [
+        "src/ai/hub/data/providers-seed.json",
+        "src/ai/hub/data/models-seed.json",
+        "src/ai/hub/data/best-picks-seed.json"
+      ],
+      "affects": "Provider Hub catalog, Free Pool discovery, Best Picks recommendations, ended-provider exclusions",
+      "dependents": ["src/ai/hub/catalog.js", "src/ai/hub/hub.js", "src/ai/hub/routing/free-pool.js"],
+      "recovery": "Restore from official CC BY 4.0 upstream via `node scripts/import-awesome-free-ai-apis.mjs <repo_dir>` and ensure .gitignore anchors `/data/` at root only."
+    },
+    {
+      "id": "provider-hub-core",
+      "tier": "P0",
+      "paths": [
+        "src/ai/hub/hub.js",
+        "src/ai/hub/catalog.js",
+        "src/ai/hub/catalog-validator.js",
+        "src/ai/hub/credentials.js",
+        "src/ai/hub/model-cache.js",
+        "src/ai/hub/errors.js",
+        "src/ai/hub/registry.js",
+        "src/ai/hub/openai-compat.js",
+        "src/ai/hub/routing/index.js",
+        "src/ai/hub/routing/free-pool.js",
+        "src/ai/hub/routing/auto-paid.js",
+        "src/ai/gateway.js",
+        "src/ai/providers/gemini.js",
+        "src/ai/providers/deepseek.js"
+      ],
+      "affects": "AI routing, sticky model retention, CredentialVault security, free/paid isolation, provider adapters",
+      "dependents": ["src/server.js", "src/api/routes.js", "src/agent/native-tool-loop.js"],
+      "recovery": "Restore the missing hub/provider module from the release archive or upstream repo before rebuilding."
+    },
+    {
+      "id": "unified-agent-loop",
+      "tier": "P0",
+      "paths": [
+        "src/agent/unified-runtime.js",
+        "src/agent/native-tool-loop.js",
+        "src/agent/tool-loop.js",
+        "src/agent/tool-catalog.js",
+        "src/agent/tool-schemas.js",
+        "src/agent/tool-adapter.js",
+        "src/agent/agent-create.js",
+        "src/agent/orchestrator.js"
+      ],
+      "affects": "Autonomous app creation, tool calling, code editing, and loop guardrails",
+      "dependents": ["src/jobs/pipeline.js", "src/panel/tools.js"],
+      "recovery": "Restore missing agent loop or tool schema modules; never remove schemas without migrating tool callers."
+    },
+    {
+      "id": "project-manager-sandbox-undo",
+      "tier": "P0",
+      "paths": [
+        "src/projects/manager.js",
+        "src/projects/acceptance-status.js",
+        "src/projects/preview-readiness.js",
+        "src/projects/snapshots.js",
+        "src/projects/task-sandbox.js",
+        "src/projects/exporter.js",
+        "src/projects/importer.js",
+        "src/projects/protection.js",
+        "src/projects/vendor-kit.js"
+      ],
+      "affects": "Project lifecycle, safe rename, snapshots/Undo, sandbox isolation, export, and Preview Gate",
+      "dependents": ["src/api/routes.js", "src/jobs/pipeline.js", "src/github/manager.js"],
+      "recovery": "Restore missing file from src/projects/ and verify preview-readiness and acceptance-status tests pass."
+    },
+    {
+      "id": "jobs-auto-recovery-checkpoint",
+      "tier": "P0",
+      "paths": [
+        "src/jobs/queue.js",
+        "src/jobs/pipeline.js",
+        "src/jobs/retry-policy.js",
+        "src/jobs/product-checklist.js",
+        "src/jobs/verification.js",
+        "src/storage/db.js"
+      ],
+      "affects": "SQLite persistence, durable checkpoints, T+1m/T+3m/T+10m auto-recovery, and build verification",
+      "dependents": ["src/server.js", "src/api/routes.js"],
+      "recovery": "Restore missing job/storage module; keep schema migrations backward-compatible."
+    },
+    {
+      "id": "github-and-security",
+      "tier": "P1",
+      "paths": [
+        "src/github/manager.js",
+        "src/security/policy.js",
+        "src/security/classify.js"
+      ],
+      "affects": "Safe GitHub sync/rename confirmations, secret classification, and policy guardrails",
+      "dependents": ["src/api/routes.js", "src/projects/manager.js"],
+      "recovery": "Restore missing GitHub or security module from release archive."
+    },
+    {
+      "id": "i18n-14-locales",
+      "tier": "P0",
+      "paths": [
+        "src/i18n",
+        "public/locales/ar.json",
+        "public/locales/de.json",
+        "public/locales/en.json",
+        "public/locales/es.json",
+        "public/locales/fil.json",
+        "public/locales/fr.json",
+        "public/locales/hi.json",
+        "public/locales/id.json",
+        "public/locales/ja.json",
+        "public/locales/ko.json",
+        "public/locales/pt-BR.json",
+        "public/locales/tr.json",
+        "public/locales/vi.json",
+        "public/locales/zh.json"
+      ],
+      "affects": "14-language UI support and user-language reply parity",
+      "dependents": ["public/app.js", "src/server.js"],
+      "recovery": "Restore all 14 locale JSON files and synchronize missing keys against public/locales/en.json."
+    },
+    {
+      "id": "templates-and-local-vendor-assets",
+      "tier": "P0",
+      "paths": [
+        "templates/catalog/catalog.json",
+        "templates/assets/vendor/charts.js",
+        "templates/assets/vendor/icons.js",
+        "templates/assets/vendor/solohost-ui.css"
+      ],
+      "affects": "Offline-first template catalog and zero-CDN local UI/icons/charts copied into generated apps",
+      "dependents": ["src/projects/vendor-kit.js", "src/templates"],
+      "recovery": "Restore template catalog and local vendor assets; avoid forcing heavy npm bundles on Pi SoloHost."
+    },
+    {
+      "id": "solohost-and-windows-deployment",
+      "tier": "P0",
+      "paths": [
+        "solohost/docker-compose.yml",
+        "solohost/config_options.yml",
+        "solohost/INSTALL.md",
+        "solohost/README.md",
+        "docker-entrypoint.sh",
+        "start-windows.ps1",
+        "start window.ps1"
+      ],
+      "affects": "Raspberry Pi SoloHost Compose deployment and Windows one-click startup",
+      "dependents": ["scripts/release-pack.py"],
+      "recovery": "Restore missing SoloHost or Windows startup script from the repository root/solohost/."
+    },
+    {
+      "id": "release-scripts-and-guard",
+      "tier": "P0",
+      "paths": [
+        "architecture-manifest.json",
+        "src/quality/architecture-guard.js",
+        "scripts/release-pack.py",
+        "scripts/import-awesome-free-ai-apis.mjs"
+      ],
+      "affects": "Release packaging integrity gate, manifest verification, and seed importer",
+      "dependents": ["CI/CD and manual release packaging"],
+      "recovery": "Restore architecture guard and release-pack.py before shipping any release ZIP."
+    },
+    {
+      "id": "critical-tests",
+      "tier": "P1",
+      "paths": [
+        "tests/seed-catalog-ssot.test.js",
+        "tests/architecture-protection.test.js",
+        "tests/v1600-continuation-upgrade.test.js",
+        "tests/v1610-auto-recovery-and-rename.test.js"
+      ],
+      "affects": "Automated verification of Provider catalog, Architecture Protection, sticky routing, auto-recovery, and rename",
+      "dependents": ["npm test"],
+      "recovery": "Restore missing critical test suites."
+    }
+  ]
+}

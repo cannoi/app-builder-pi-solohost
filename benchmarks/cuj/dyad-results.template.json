@@ -1,0 +1,1 @@
+{ "product": "dyad|builder-legacy|builder-agent", "model": "", "date": "", "rows": [ { "id": "create-app", "firstAttemptSuccess": null, "aiCallsOrSteps": null, "wallSeconds": null, "filesChanged": null, "filesNeeded": null, "unrelatedLinesChanged": null, "previewWorked": null, "notes": "" } ] }

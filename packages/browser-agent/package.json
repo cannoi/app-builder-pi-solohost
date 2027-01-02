@@ -1,0 +1,23 @@
+{
+  "name": "@solohost/browser-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone Browser Agent runner, step planner, and App Builder bridge for Pi SoloHost",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./planner": "./src/planner/planner.js",
+    "./runner": "./src/runner/playwright-runner.js",
+    "./bridge": "./src/bridge/app-builder-bridge.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "playwright": "^1.63.0"
+  }
+}

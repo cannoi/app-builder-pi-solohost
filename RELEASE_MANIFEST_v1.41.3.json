@@ -1,0 +1,12 @@
+{
+  "name": "pi-app-factory",
+  "version": "1.41.3",
+  "sha256": "888828d1ba352964d99da0c76562785123a57be0779bea69781bf58cac837773",
+  "bytes": 4114000,
+  "generatedAt": "2026-12-21T01:54:03Z",
+  "highlights": [
+    "Chat|Preview drag splitter",
+    "Incomplete on pause paths",
+    "AUTH_OPTIONAL_CONTRACT"
+  ]
+}

@@ -1,0 +1,14 @@
+title: Photo Gallery & Upload
+description: Upload, validate, browse, and manage images with magic-byte verification and SQLite persistence.
+icon: image
+port: 8080
+env:
+  - name: PORT
+    label: Server Port
+    default: "8080"
+  - name: DATA_DIR
+    label: Persistent Data Directory
+    default: "/data"
+  - name: MAX_UPLOAD_BYTES
+    label: Max Upload Size (bytes)
+    default: "10485760"

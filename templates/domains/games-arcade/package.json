@@ -1,0 +1,14 @@
+{
+  "name": "solohost-domain-games-arcade",
+  "version": "1.25.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "check": "node --check src/server.js public/app.js",
+    "test": "node --test tests/api.test.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

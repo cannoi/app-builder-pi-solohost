@@ -1,0 +1,12 @@
+{
+  "id": "gallery-upload",
+  "version": "1.59.0",
+  "kind": "gallery-upload",
+  "acceptance": [
+    "upload_valid_image",
+    "reject_invalid_mime",
+    "list_photos",
+    "persist_after_restart"
+  ],
+  "routes": ["/api/photos", "/uploads/*"]
+}

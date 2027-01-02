@@ -1,0 +1,118 @@
+/* SoloHost UI Standard Kit (v1.0) — Lightweight, Offline-Safe, RTL & Mobile Ready */
+[hidden] { display: none !important; }
+
+:root {
+  --sh-bg: var(--bg, #f8fafc);
+  --sh-surface: var(--surface, #ffffff);
+  --sh-surface-muted: var(--surface-muted, #f1f5f9);
+  --sh-text: var(--text, #0f172a);
+  --sh-text-muted: var(--text-muted, #64748b);
+  --sh-border: var(--border, #e2e8f0);
+  --sh-primary: var(--primary, #2563eb);
+  --sh-primary-contrast: var(--primary-contrast, #ffffff);
+  --sh-success: var(--success, #16a34a);
+  --sh-warning: var(--warning, #d97706);
+  --sh-danger: var(--danger, #dc2626);
+  --sh-radius: var(--radius-md, 10px);
+  --sh-radius-lg: var(--radius-lg, 14px);
+  --sh-shadow: var(--shadow-sm, 0 1px 3px rgba(15, 23, 42, 0.08));
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+.sh-container { max-width: 1200px; width: 100%; margin: 0 auto; padding: 1rem; }
+.sh-card {
+  background: var(--sh-surface);
+  color: var(--sh-text);
+  border: 1px solid var(--sh-border);
+  border-radius: var(--sh-radius-lg);
+  padding: 1rem 1.25rem;
+  box-shadow: var(--sh-shadow);
+}
+.sh-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.sh-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.sh-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
+
+.sh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding: 0.55rem 1rem;
+  border-radius: var(--sh-radius);
+  border: 1px solid var(--sh-border);
+  background: var(--sh-surface);
+  color: var(--sh-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.15s ease, transform 0.1s ease;
+}
+.sh-btn:hover:not(:disabled) { opacity: 0.92; }
+.sh-btn:active:not(:disabled) { transform: scale(0.98); }
+.sh-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.sh-btn-primary { background: var(--sh-primary); color: var(--sh-primary-contrast); border-color: transparent; }
+.sh-btn-danger { background: var(--sh-danger); color: #ffffff; border-color: transparent; }
+
+.sh-input, .sh-select, .sh-textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--sh-radius);
+  border: 1px solid var(--sh-border);
+  background: var(--sh-surface);
+  color: var(--sh-text);
+  font: inherit;
+}
+
+.sh-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: var(--sh-surface-muted);
+  color: var(--sh-text);
+}
+
+.sh-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  z-index: 60;
+}
+.sh-modal-backdrop[hidden] { display: none !important; }
+.sh-modal {
+  width: 100%;
+  max-width: 560px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--sh-surface);
+  color: var(--sh-text);
+  border: 1px solid var(--sh-border);
+  border-radius: var(--sh-radius-lg);
+  padding: 1.25rem;
+}
+
+.sh-toast {
+  position: fixed;
+  bottom: 1rem;
+  inset-inline-end: 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--sh-radius);
+  background: var(--sh-surface);
+  color: var(--sh-text);
+  border: 1px solid var(--sh-border);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+  z-index: 70;
+}
+
+.sh-icon { width: 1.1em; height: 1.1em; display: inline-block; vertical-align: -0.15em; flex-shrink: 0; }
+[dir="rtl"] .sh-rtl-flip { transform: scaleX(-1); }

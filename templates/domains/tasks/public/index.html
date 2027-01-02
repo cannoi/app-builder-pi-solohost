@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{APP_NAME}}</title>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/layout.css">
+  <link rel="stylesheet" href="/components.css">
+</head>
+<body>
+  <header class="ws-header">
+    <div class="ws-header-inner">
+      <div class="ws-brand" id="brandTitle">{{APP_NAME}}</div>
+      <nav class="ws-nav" role="tablist" aria-label="Filter items">
+        <button type="button" class="ws-tab active" data-filter="all" data-i18n="filter.all">All</button>
+        <button type="button" class="ws-tab" data-filter="todo" data-i18n="filter.todo">To do</button>
+        <button type="button" class="ws-tab" data-filter="doing" data-i18n="filter.doing">Active</button>
+        <button type="button" class="ws-tab" data-filter="done" data-i18n="filter.done">Done</button>
+      </nav>
+      <button type="button" class="ws-btn ws-btn-primary" id="newBtn" data-i18n="action.new">+ New</button>
+    </div>
+  </header>
+
+  <main class="ws-main">
+    <div class="ws-toolbar">
+      <input id="searchInput" class="ws-input" style="max-width:340px;" type="search" placeholder="Search…" aria-label="Search">
+      <span class="ws-count" id="countLabel">0</span>
+    </div>
+    <div id="cardsGrid" class="ws-grid"></div>
+  </main>
+
+  <footer class="ws-footer">
+    <div class="ws-footer-inner">
+      <span id="footerBrand">{{APP_NAME}}</span>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <select id="langSelect" class="ws-select" style="width:auto;min-height:36px;padding:4px 10px;" aria-label="Language">
+          <option value="en">EN</option>
+          <option value="vi">VI</option>
+        </select>
+        <button type="button" class="ws-btn ws-btn-secondary" id="themeBtn" style="min-height:36px;padding:4px 12px;">Theme</button>
+      </div>
+    </div>
+  </footer>
+
+  <div id="modalBackdrop" class="ws-modal-backdrop" hidden>
+    <div class="ws-modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+        <h2 id="modalTitle" style="margin:0;font-size:1.15rem;">New item</h2>
+        <button type="button" class="ws-btn ws-btn-ghost" id="closeModalBtn" aria-label="Close">✕</button>
+      </div>
+      <form id="itemForm">
+        <input type="hidden" id="itemId">
+        <div class="ws-form-group">
+          <label class="ws-label" for="itemTitle" data-i18n="field.title">Title</label>
+          <input id="itemTitle" class="ws-input" required>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div class="ws-form-group">
+            <label class="ws-label" for="itemPriority" data-i18n="field.priority">Priority</label>
+            <select id="itemPriority" class="ws-select">
+              <option value="low">low</option>
+              <option value="medium" selected>medium</option>
+              <option value="high">high</option>
+            </select>
+          </div>
+          <div class="ws-form-group">
+            <label class="ws-label" for="itemStatus" data-i18n="field.status">Status</label>
+            <select id="itemStatus" class="ws-select">
+              <option value="todo">todo</option>
+              <option value="doing">doing</option>
+              <option value="done">done</option>
+            </select>
+          </div>
+        </div>
+        <div class="ws-form-group">
+          <label class="ws-label" for="itemDue" data-i18n="field.due">Due date</label>
+          <input id="itemDue" class="ws-input" type="date">
+        </div>
+        <div class="ws-form-group">
+          <label class="ws-label" for="itemNotes" data-i18n="field.notes">Notes</label>
+          <textarea id="itemNotes" class="ws-textarea"></textarea>
+        </div>
+        <div id="formErr" class="ws-error" hidden role="alert"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+          <button type="button" class="ws-btn ws-btn-secondary" id="cancelBtn" data-i18n="action.cancel">Cancel</button>
+          <button type="submit" class="ws-btn ws-btn-primary" data-i18n="action.save">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

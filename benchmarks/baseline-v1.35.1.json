@@ -1,0 +1,19 @@
+{
+  "version": "v1.35.1",
+  "commit": "d4c57fb64505a64a3d694e11d26fb9e34d1ae463",
+  "fixture": "bubbletea-express",
+  "task": "Add dark mode",
+  "runs": 3,
+  "provenance": "Frozen Phase 0 baseline measured on authentic upstream v1.35.1 prior to v1.36.0 unified QA upgrade (re-recorded into benchmarks/baseline-v1.35.1.json after container snapshot recovery).",
+  "medians": {
+    "passedCount": 0,
+    "falseFailCount": 3,
+    "aiCalls": 3,
+    "debuggingCalls": 2,
+    "maxDebuggingPromptBytes": 29075,
+    "chromiumLaunches": 3,
+    "serverSpawns": 6,
+    "duplicateChecks": 4,
+    "durationMs": 16229
+  }
+}

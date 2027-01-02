@@ -1,0 +1,17 @@
+{
+  "name": "app-builder-pi-solohost",
+  "version": "1.59.1",
+  "edition": "v1.59.1-everyday-users",
+  "generatedAt": "2027-01-02T10:18:31.307524+00:00",
+  "fileCount": 1569,
+  "protectedDirsVerified": [
+    "src/projects/",
+    "src/ai/providers/",
+    "src/ai/hub/data/",
+    "src/ai/hub/routing/",
+    "src/i18n/",
+    "public/locales/",
+    "templates/catalog/",
+    "solohost/"
+  ]
+}

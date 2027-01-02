@@ -1,0 +1,426 @@
+{
+  "version": "1.0",
+  "appName": "Clinic & Veterinary Care",
+  "summary": "Clinic & Veterinary Care: Manage patient & pet records, owners, clinical notes, and appointments in SQLite.",
+  "industry": "clinic",
+  "domainPackId": "domain-clinic",
+  "designPreset": "clinical-calm",
+  "targetUsers": "Doctors, vets, front-desk staff, and patients/pet owners",
+  "roles": [
+    {
+      "id": "doctor",
+      "name": "Doctor / Veterinarian",
+      "permissions": [
+        "*"
+      ]
+    },
+    {
+      "id": "receptionist",
+      "name": "Receptionist",
+      "permissions": [
+        "read",
+        "create",
+        "update"
+      ]
+    }
+  ],
+  "features": {
+    "core": [
+      "Real-time summary dashboard",
+      "Searchable, filterable, paginated list",
+      "Create, edit, detail view, delete in SQLite",
+      "JSON backup/restore & 1-click theme switch"
+    ],
+    "optional": [
+      "Add 9 Pi languages",
+      "Dark/Light theme"
+    ]
+  },
+  "journeys": [
+    {
+      "name": "Primary flow",
+      "steps": [
+        "Open dashboard",
+        "Search or create record",
+        "Verify data persists"
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "name": "patients",
+      "label": "Patients / Pets",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Patient / Pet Name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "species",
+          "label": "Species / Group",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "owner_name",
+          "label": "Owner Name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "phone",
+          "label": "Phone",
+          "type": "phone",
+          "required": false
+        },
+        {
+          "name": "status",
+          "label": "Care Status",
+          "type": "enum",
+          "required": true,
+          "options": [
+            "waiting",
+            "in_care",
+            "discharged"
+          ],
+          "default": "waiting"
+        },
+        {
+          "name": "notes",
+          "label": "Clinical Notes",
+          "type": "textarea",
+          "required": false
+        }
+      ],
+      "constraints": [],
+      "relations": []
+    },
+    {
+      "name": "appointments",
+      "label": "Appointments",
+      "fields": [
+        {
+          "name": "patient_name",
+          "label": "Patient",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "visit_date",
+          "label": "Visit Date",
+          "type": "datetime",
+          "required": true
+        },
+        {
+          "name": "reason",
+          "label": "Visit Reason",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "type": "enum",
+          "required": true,
+          "options": [
+            "scheduled",
+            "checked_in",
+            "completed",
+            "cancelled"
+          ],
+          "default": "scheduled"
+        }
+      ],
+      "constraints": [],
+      "relations": []
+    }
+  ],
+  "screens": [
+    {
+      "id": "dashboard",
+      "title": "Dashboard",
+      "purpose": "Key metrics and recent activity",
+      "entity": "patients",
+      "components": [
+        "card",
+        "badge",
+        "skeleton"
+      ]
+    },
+    {
+      "id": "list",
+      "title": "Records",
+      "purpose": "Search, filter, sort, and paginate",
+      "entity": "patients",
+      "components": [
+        "input",
+        "select",
+        "table",
+        "modal",
+        "empty-state"
+      ]
+    },
+    {
+      "id": "detail",
+      "title": "Detail",
+      "purpose": "Inspect and update individual records",
+      "entity": "patients",
+      "components": [
+        "card",
+        "form",
+        "toast"
+      ]
+    },
+    {
+      "id": "settings",
+      "title": "Settings",
+      "purpose": "Language selector, 1-click theme swap, backup & restore",
+      "entity": "patients",
+      "components": [
+        "select",
+        "btn",
+        "card"
+      ]
+    }
+  ],
+  "api": [
+    {
+      "method": "GET",
+      "path": "/health",
+      "entity": null,
+      "summary": "Liveness probe",
+      "requestSchema": null,
+      "responseSchema": {
+        "ok": "boolean"
+      },
+      "errorCodes": [
+        500
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/ready",
+      "entity": null,
+      "summary": "Database readiness probe",
+      "requestSchema": null,
+      "responseSchema": {
+        "ok": "boolean",
+        "db": "string"
+      },
+      "errorCodes": [
+        503
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup",
+      "entity": null,
+      "summary": "Export JSON backup",
+      "requestSchema": null,
+      "responseSchema": {
+        "version": "string",
+        "data": "object"
+      },
+      "errorCodes": [
+        500
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/restore",
+      "entity": null,
+      "summary": "Restore JSON backup",
+      "requestSchema": {
+        "data": "object"
+      },
+      "responseSchema": {
+        "ok": "boolean"
+      },
+      "errorCodes": [
+        400,
+        500
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/patients",
+      "entity": "patients",
+      "summary": "List Patients / Pets",
+      "requestSchema": null,
+      "responseSchema": {
+        "items": "array",
+        "total": "number"
+      },
+      "errorCodes": [
+        500
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/patients",
+      "entity": "patients",
+      "summary": "Create Patients / Pets",
+      "requestSchema": {
+        "required": [
+          "name",
+          "species",
+          "owner_name",
+          "status"
+        ]
+      },
+      "responseSchema": {
+        "item": "object"
+      },
+      "errorCodes": [
+        400,
+        500
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/patients/:id",
+      "entity": "patients",
+      "summary": "Update Patients / Pets",
+      "requestSchema": {},
+      "responseSchema": {
+        "item": "object"
+      },
+      "errorCodes": [
+        400,
+        404,
+        500
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/patients/:id",
+      "entity": "patients",
+      "summary": "Delete Patients / Pets",
+      "requestSchema": null,
+      "responseSchema": {
+        "ok": "boolean"
+      },
+      "errorCodes": [
+        404,
+        500
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/appointments",
+      "entity": "appointments",
+      "summary": "List Appointments",
+      "requestSchema": null,
+      "responseSchema": {
+        "items": "array",
+        "total": "number"
+      },
+      "errorCodes": [
+        500
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/appointments",
+      "entity": "appointments",
+      "summary": "Create Appointments",
+      "requestSchema": {
+        "required": [
+          "patient_name",
+          "visit_date",
+          "reason",
+          "status"
+        ]
+      },
+      "responseSchema": {
+        "item": "object"
+      },
+      "errorCodes": [
+        400,
+        500
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/appointments/:id",
+      "entity": "appointments",
+      "summary": "Update Appointments",
+      "requestSchema": {},
+      "responseSchema": {
+        "item": "object"
+      },
+      "errorCodes": [
+        400,
+        404,
+        500
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/appointments/:id",
+      "entity": "appointments",
+      "summary": "Delete Appointments",
+      "requestSchema": null,
+      "responseSchema": {
+        "ok": "boolean"
+      },
+      "errorCodes": [
+        404,
+        500
+      ]
+    }
+  ],
+  "businessRules": [
+    "Required patient and owner contact fields must pass validation before check-in.",
+    "Appointments track check-in status changes persistently in SQLite."
+  ],
+  "security": {
+    "authRequired": false,
+    "rolesProtected": false,
+    "validation": true,
+    "passwordHash": "none",
+    "sessionCookie": "none"
+  },
+  "acceptance": [
+    {
+      "id": "acc_ui_render",
+      "level": "MUST",
+      "description": "All primary screens render cleanly across desktop, tablet, and mobile viewports",
+      "verifiableBy": "ui_render"
+    },
+    {
+      "id": "acc_crud_persist",
+      "level": "MUST",
+      "description": "Create and list Patients / Pets records and keep data after server restart",
+      "verifiableBy": "persistence_restart"
+    },
+    {
+      "id": "acc_validation",
+      "level": "MUST",
+      "description": "Invalid input returns HTTP 400 and shows inline error message in the UI",
+      "verifiableBy": "api_crud"
+    },
+    {
+      "id": "acc_theme_i18n",
+      "level": "SHOULD",
+      "description": "Users can switch theme presets and languages with one click",
+      "verifiableBy": "ui_click"
+    }
+  ],
+  "deployment": {
+    "runtime": "node-http-zero-build",
+    "database": "node:sqlite",
+    "host": "0.0.0.0",
+    "port": 8080,
+    "dataVolume": "/data",
+    "backupRestore": true,
+    "solohostPrimaryUi": true
+  },
+  "languages": [
+    "en"
+  ],
+  "updatedAt": "2026-12-10T08:04:16.532Z",
+  "blueprintHash": "1a80048e1d1f0999"
+}
